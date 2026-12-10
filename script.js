@@ -28,6 +28,7 @@ const authMessage = document.querySelector('#auth-message');
 let state = { technicians: [], services: [] };
 let activeUser = null;
 let editingServiceId = null;
+let editingTechnicianId = null;
 let toastTimer;
 
 function showAuthMessage(message, success) {
@@ -129,16 +130,34 @@ function loadState() {
         if (!parsed || !Array.isArray(parsed.technicians) || !Array.isArray(parsed.services)) {
             throw new Error('Formato de dados inválido.');
         }
+        let nextCode = parsed.services.reduce((highest, service) => {
+            const match = /^OS-(\d+)$/i.exec(service.code || '');
+            return match ? Math.max(highest, Number(match[1])) : highest;
+        }, 0);
         state = {
             ...parsed,
             technicians: parsed.technicians.map(technician => ({
                 ...technician,
+                id: technician.id || newId(),
+                name: String(technician.name || '').trim(),
+                phone: String(technician.phone || '').trim(),
+                email: String(technician.email || '').trim(),
                 team: technician.team === 'outsourced' ? 'outsourced' : 'internal'
             })),
-            services: parsed.services.map((service, index) => ({
-                ...service,
-                code: service.code || `OS-${String(parsed.services.length - index).padStart(5, '0')}`
-            }))
+            services: parsed.services.map(service => {
+                let code = service.code;
+                if (!/^OS-\d+$/i.test(code || '')) {
+                    nextCode += 1;
+                    code = `OS-${String(nextCode).padStart(5, '0')}`;
+                }
+                return {
+                    ...service,
+                    id: service.id || newId(),
+                    code,
+                    status: STATUS_CLASS[service.status] ? service.status : 'Pendente',
+                    materials: Array.isArray(service.materials) ? service.materials : []
+                };
+            })
         };
     } catch (error) {
         showToast('Não foi possível carregar os dados salvos. Os dados existentes foram preservados e não serão apagados.');
@@ -297,6 +316,7 @@ function endSession() {
         sessionStorage.removeItem(SESSION_STORAGE_KEY);
         activeUser = null;
         state = { technicians: [], services: [] };
+        editingTechnicianId = null;
         appShell.hidden = true;
         authScreen.hidden = false;
         document.querySelector('#login-form').reset();
@@ -362,6 +382,10 @@ function getTechnicianTeam(id) {
     return technician?.team === 'outsourced' ? 'outsourced' : 'internal';
 }
 
+function getTechnicianTeamLabel(id) {
+    return TEAM_LABELS[getTechnicianTeam(id)];
+}
+
 function matchesTechnicianFilter(technicianId, filter) {
     if (!filter) return true;
     if (filter === 'team:internal') return getTechnicianTeam(technicianId) === 'internal';
@@ -375,7 +399,7 @@ function getTechnicianFilterLabel(filter) {
     return state.technicians.find(technician => technician.id === filter)?.name || 'Todos os técnicos';
 }
 
-function buildTechnicianFilterOptions(selectedFilter = '') {
+function buildTechnicianFilterOptions() {
     const internal = state.technicians.filter(technician => technician.team !== 'outsourced');
     const outsourced = state.technicians.filter(technician => technician.team === 'outsourced');
     const buildOptions = technicians => technicians
@@ -386,7 +410,7 @@ function buildTechnicianFilterOptions(selectedFilter = '') {
     html += `<option value="team:outsourced">${TEAM_LABELS.outsourced}</option>`;
     if (internal.length) html += `<optgroup label="${TEAM_LABELS.internal}">${buildOptions(internal)}</optgroup>`;
     if (outsourced.length) html += `<optgroup label="${TEAM_LABELS.outsourced}">${buildOptions(outsourced)}</optgroup>`;
-    return [html, selectedFilter];
+    return html;
 }
 
 // Soma as quantidades de materiais de um serviço.
@@ -407,7 +431,7 @@ function serviceRow(service, includeActions) {
         : '';
     return `<tr>
         <td><span class="cell-primary">${escapeHtml(service.client)}</span><span class="cell-secondary">${escapeHtml(getServiceCode(service))} · ${escapeHtml(service.type)}</span></td>
-        <td>${escapeHtml(getTechnicianName(service.technicianId))}</td>
+        <td><span class="cell-primary">${escapeHtml(getTechnicianName(service.technicianId))}</span><span class="cell-secondary">${escapeHtml(getTechnicianTeamLabel(service.technicianId))}</span></td>
         <td>${formatDate(service.date)}</td>
         ${includeActions ? `<td>${materials.length ? `${materials.length} ${materials.length === 1 ? 'item' : 'itens'}` : '—'}</td>` : ''}
         <td><span class="status-badge ${statusClass}">${escapeHtml(service.status || 'Pendente')}</span></td>
@@ -441,7 +465,12 @@ function updateServicesTable() {
         .filter(service => !status || service.status === status)
         .filter(service => matchesTechnicianFilter(service.technicianId, technicianFilter))
         .filter(service => {
-            const values = [service.client, service.type, getTechnicianName(service.technicianId)];
+            const values = [
+                service.client,
+                service.type,
+                getTechnicianName(service.technicianId),
+                getTechnicianTeamLabel(service.technicianId)
+            ];
             return values.some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
         })
         .sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -456,17 +485,17 @@ function updateTechnicians() {
         const initials = String(technician.name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase('pt-BR');
         const contact = `${technician.phone || technician.email || 'Sem contato informado'} · ${TEAM_LABELS[technician.team] || TEAM_LABELS.internal}`;
         const hasServices = state.services.some(service => service.technicianId === technician.id);
-        const deleteButton = hasServices
-            ? ''
-            : `<button class="delete-button" type="button" data-delete-technician="${escapeHtml(technician.id)}" aria-label="Excluir técnico" title="Excluir técnico">×</button>`;
+        const deleteButton = hasServices ? '' : `<button class="delete-button" type="button" data-delete-technician="${escapeHtml(technician.id)}" aria-label="Excluir técnico" title="Excluir técnico">×</button>`;
         return `<div class="technician-item">
             <span class="technician-avatar">${escapeHtml(initials)}</span>
             <span class="technician-info"><strong>${escapeHtml(technician.name)}</strong><small>${escapeHtml(contact)}</small></span>
+            <button class="edit-button" type="button" data-edit-technician="${escapeHtml(technician.id)}" aria-label="Editar técnico" title="Editar técnico">✎</button>
             ${deleteButton}
         </div>`;
     };
     const renderTeam = (team, label) => {
         const technicians = state.technicians.filter(technician => (technician.team || 'internal') === team);
+        if (technicians.length === 0) return '';
         return `<div class="report-section-heading"><h3>${label}</h3><p>${technicians.length} ${technicians.length === 1 ? 'profissional' : 'profissionais'}</p></div>
             ${technicians.map(renderTechnicianItem).join('')}`;
     };
@@ -489,19 +518,19 @@ function updateTechnicians() {
 
     const reportFilter = document.querySelector('#report-technician-filter');
     const selectedTechnician = reportFilter.value;
-    reportFilter.innerHTML = buildTechnicianFilterOptions(selectedTechnician)[0];
+    reportFilter.innerHTML = buildTechnicianFilterOptions();
     if (selectedTechnician === 'team:internal' || selectedTechnician === 'team:outsourced'
         || state.technicians.some(item => item.id === selectedTechnician)) reportFilter.value = selectedTechnician;
 
     const materialsFilter = document.querySelector('#materials-technician-filter');
     const materialsTechnician = materialsFilter.value;
-    materialsFilter.innerHTML = buildTechnicianFilterOptions(materialsTechnician)[0];
+    materialsFilter.innerHTML = buildTechnicianFilterOptions();
     if (materialsTechnician === 'team:internal' || materialsTechnician === 'team:outsourced'
         || state.technicians.some(item => item.id === materialsTechnician)) materialsFilter.value = materialsTechnician;
 
     const servicesFilter = document.querySelector('#service-technician-filter');
     const servicesTechnician = servicesFilter.value;
-    servicesFilter.innerHTML = buildTechnicianFilterOptions(servicesTechnician)[0];
+    servicesFilter.innerHTML = buildTechnicianFilterOptions();
     if (servicesTechnician === 'team:internal' || servicesTechnician === 'team:outsourced'
         || state.technicians.some(item => item.id === servicesTechnician)) servicesFilter.value = servicesTechnician;
 }
@@ -815,6 +844,7 @@ function setView(view) {
     document.querySelector('#page-title').textContent = VIEW_INFO[safeView][0];
     document.querySelector('#breadcrumb-current').textContent = VIEW_INFO[safeView][0];
     document.querySelector('#page-subtitle').textContent = VIEW_INFO[safeView][1];
+    document.title = `IlhasNet | ${VIEW_INFO[safeView][0]}`;
 }
 
 // Valida o formulário e cria um novo serviço ou atualiza o que está em edição.
@@ -822,6 +852,18 @@ function handleServiceSubmit(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
+
+    const data = new FormData(form);
+    const technicianId = String(data.get('technicianId'));
+    if (!state.technicians.some(technician => technician.id === technicianId)) {
+        showToast('Selecione um técnico cadastrado.');
+        return;
+    }
+    const status = String(data.get('status'));
+    if (!STATUS_CLASS[status]) {
+        showToast('Selecione um status válido.');
+        return;
+    }
 
     const materialRows = [...document.querySelectorAll('.material-row')];
     const materials = [];
@@ -841,7 +883,6 @@ function handleServiceSubmit(event) {
         });
     }
 
-    const data = new FormData(form);
     const existingService = editingServiceId
         ? state.services.find(item => item.id === editingServiceId)
         : null;
@@ -899,6 +940,11 @@ document.querySelectorAll('.nav-link').forEach(button => {
     button.addEventListener('click', () => setView(button.dataset.view));
 });
 
+document.querySelector('#brand-link').addEventListener('click', event => {
+    event.preventDefault();
+    setView('dashboard');
+});
+
 // Atalhos que apontam para telas usam data-go para selecionar a seção de destino.
 document.querySelectorAll('[data-go]').forEach(button => {
     button.addEventListener('click', () => setView(button.dataset.go));
@@ -924,24 +970,69 @@ document.querySelector('#material-rows').addEventListener('click', event => {
 });
 
 // Ao enviar, valida e registra um técnico; FormData reúne os campos do formulário.
+function resetTechnicianForm() {
+    editingTechnicianId = null;
+    const form = document.querySelector('#technician-form');
+    form.reset();
+    document.querySelector('#technician-submit-button').textContent = 'Cadastrar técnico';
+    document.querySelector('#technician-cancel-edit').hidden = true;
+    document.querySelector('#technician-form').closest('.form-panel').querySelector('h2').textContent = 'Novo técnico';
+}
+
+function editTechnician(technicianId) {
+    const technician = state.technicians.find(item => item.id === technicianId);
+    if (!technician) {
+        showToast('Não foi possível encontrar o técnico para edição.');
+        return;
+    }
+    editingTechnicianId = technicianId;
+    const form = document.querySelector('#technician-form');
+    form.elements.name.value = technician.name || '';
+    form.elements.phone.value = technician.phone || '';
+    form.elements.email.value = technician.email || '';
+    form.elements.team.value = technician.team === 'outsourced' ? 'outsourced' : 'internal';
+    document.querySelector('#technician-submit-button').textContent = 'Salvar alterações';
+    document.querySelector('#technician-cancel-edit').hidden = false;
+    document.querySelector('#technician-form').closest('.form-panel').querySelector('h2').textContent = 'Editar técnico';
+    form.elements.name.focus();
+}
+
 document.querySelector('#technician-form').addEventListener('submit', event => {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
     const data = new FormData(form);
+    const existingTechnician = editingTechnicianId
+        ? state.technicians.find(technician => technician.id === editingTechnicianId)
+        : null;
+    if (editingTechnicianId && !existingTechnician) {
+        showToast('O técnico não está mais disponível para atualização.');
+        resetTechnicianForm();
+        return;
+    }
     const technician = {
-        id: newId(),
+        id: existingTechnician ? existingTechnician.id : newId(),
         name: String(data.get('name')).trim(),
         phone: String(data.get('phone')).trim(),
         email: String(data.get('email')).trim(),
         team: data.get('team') === 'outsourced' ? 'outsourced' : 'internal'
     };
-    if (persist({ ...state, technicians: [...state.technicians, technician] })) {
-        form.reset();
+    if (!technician.name) {
+        showToast('Informe o nome do técnico.');
+        form.elements.name.focus();
+        return;
+    }
+    const technicians = existingTechnician
+        ? state.technicians.map(item => item.id === existingTechnician.id ? technician : item)
+        : [...state.technicians, technician];
+    if (persist({ ...state, technicians })) {
+        resetTechnicianForm();
         render();
-        showToast('Técnico cadastrado com sucesso.', true);
+        showToast(existingTechnician ? 'Técnico atualizado com sucesso.' : 'Técnico cadastrado com sucesso.', true);
     }
 });
+
+document.querySelector('#technician-cancel-edit').addEventListener('click', resetTechnicianForm);
 
 // Atualiza os resultados quando o texto de busca ou o filtro de status muda.
 document.querySelector('#service-search').addEventListener('input', updateServicesTable);
@@ -1001,6 +1092,13 @@ document.querySelector('#services-table').addEventListener('click', event => {
 
 // Permite excluir técnicos sem serviços associados, também após confirmação.
 document.querySelector('#technician-list').addEventListener('click', event => {
+    const editButton = event.target.closest('[data-edit-technician]');
+    if (editButton) {
+        setView('technicians');
+        editTechnician(editButton.dataset.editTechnician);
+        return;
+    }
+
     const button = event.target.closest('[data-delete-technician]');
     if (!button) return;
     const id = button.dataset.deleteTechnician;

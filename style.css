@@ -18,6 +18,10 @@
 body { margin: 0; min-width: 320px; background: #f5f7f8; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid #7da8df;
+    outline-offset: 2px;
+}
 .auth-screen[hidden], .auth-panel[hidden], .app-shell[hidden] { display: none; }
 .auth-screen { display: grid; min-height: 100vh; place-items: center; padding: 32px 16px; background: radial-gradient(ellipse at top, #1d3e66, var(--navy) 62%); }
 .auth-wrap { width: min(100%, 430px); }
@@ -208,6 +212,9 @@ td:first-child, th:first-child { padding-left: 19px; }
 .stack-form input:focus, .dialog-form input:focus, .dialog-form select:focus, .select-control:focus, .material-row input:focus, .material-row select:focus, .search-box:focus-within { border-color: #7d9ecb; box-shadow: 0 0 0 3px #244b7b14; }
 input::placeholder { color: #aab4b8; }
 .stack-form .button { margin-top: 3px; }
+.technician-form-actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.technician-form-actions .button { width: 100%; }
+.technician-form-actions[hidden], #technician-cancel-edit[hidden] { display: none; }
 .technician-list { padding: 0 19px; }
 .technician-item { display: flex; align-items: center; gap: 11px; padding: 12px 0; border-top: 1px solid #f0f2f3; }
 .technician-avatar { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 50%; color: #315f98; background: #eaf1fa; font-size: 10px; font-weight: 700; }

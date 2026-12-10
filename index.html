@@ -68,7 +68,7 @@
     <div class="app-shell" id="app-shell" hidden>
         <aside class="sidebar">
             <!-- Identidade visual e navegação entre as telas do painel. -->
-            <a class="brand" href="#" aria-label="IlhasNet, início">
+            <a class="brand" href="#" id="brand-link" aria-label="IlhasNet, início">
                 <img class="brand-logo" src="imagens/logoilhasnet.png" alt="IlhasNet — diminuindo a distância entre as pessoas">
             </a>
 
@@ -76,7 +76,7 @@
             <nav class="main-nav" aria-label="Menu principal">
                 <!-- data-view informa ao JavaScript qual seção deve ser exibida. -->
                 <button class="nav-link active" type="button" data-view="dashboard"><span aria-hidden="true">◫</span> Visão geral</button>
-                <button class="nav-link" type="button" data-view="services"><span aria-hidden="true">⌁</span> Serviços</button>
+                <button class="nav-link" type="button" data-view="services"><span aria-hidden="true">🔧</span> Serviços</button>
                 <button class="nav-link" type="button" data-view="technicians"><span aria-hidden="true">♙</span> Técnicos</button>
                 <button class="nav-link" type="button" data-view="materials"><span aria-hidden="true">▤</span> Materiais</button>
             </nav>
@@ -118,7 +118,7 @@
                 <section class="view-panel active" id="view-dashboard" aria-labelledby="page-title">
                     <div class="stats-grid">
                         <article class="stat-card">
-                            <div class="stat-top"><span class="stat-icon icon-blue">⌁</span><span class="stat-label">Serviços registrados</span></div>
+                            <div class="stat-top"><span class="stat-icon icon-blue">🔧</span><span class="stat-label">Serviços registrados</span></div>
                             <strong class="stat-value" id="stat-services">0</strong>
                             <span class="stat-note">Total de atendimentos cadastrados</span>
                         </article>
@@ -151,7 +151,7 @@
                                     <tbody id="recent-services"></tbody>
                                 </table>
                             </div>
-                            <div class="empty-state" id="recent-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço por aqui</strong><p>Cadastre o primeiro atendimento para começar.</p></div>
+                            <div class="empty-state" id="recent-empty"><span class="empty-icon">🔧</span><strong>Nenhum serviço por aqui</strong><p>Cadastre o primeiro atendimento para começar.</p></div>
                         </section>
 
                         <section class="panel quick-panel">
@@ -243,7 +243,7 @@
                                     <tbody id="report-service-queue"></tbody>
                                 </table>
                             </div>
-                            <div class="empty-state" id="report-queue-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço no período</strong><p>Altere o mês ou o técnico para consultar outros serviços.</p></div>
+                            <div class="empty-state" id="report-queue-empty"><span class="empty-icon">🔧</span><strong>Nenhum serviço no período</strong><p>Altere o mês ou o técnico para consultar outros serviços.</p></div>
                         </section>
                     </section>
 
@@ -270,7 +270,7 @@
                                 <tbody id="services-table"></tbody>
                             </table>
                         </div>
-                        <div class="empty-state" id="services-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço encontrado</strong><p>Registre um atendimento para preencher esta lista.</p></div>
+                        <div class="empty-state" id="services-empty"><span class="empty-icon">🔧</span><strong>Nenhum serviço encontrado</strong><p>Registre um atendimento para preencher esta lista.</p></div>
                     </section>
                 </section>
 
@@ -289,7 +289,10 @@
                                         <option value="outsourced">Equipe terceirizada</option>
                                     </select>
                                 </label>
-                                <button class="button button-primary" type="submit">Cadastrar técnico</button>
+                                <div class="technician-form-actions">
+                                    <button class="button button-primary" id="technician-submit-button" type="submit">Cadastrar técnico</button>
+                                    <button class="button button-secondary" id="technician-cancel-edit" type="button" hidden>Cancelar edição</button>
+                                </div>
                             </form>
                         </section>
                         <section class="panel list-panel">
