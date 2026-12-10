@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#122b3a">
+    <title>IlhasNet | Gestão de campo</title>
+    <!-- Carrega a aparência da página e o JavaScript após a leitura do HTML (defer). -->
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <!-- Contêiner geral: organiza a navegação lateral e o conteúdo principal. -->
+    <div class="app-shell">
+        <aside class="sidebar">
+            <!-- Identidade visual e navegação entre as telas do painel. -->
+            <a class="brand" href="#" aria-label="IlhasNet, início">
+                <img class="brand-logo" src="imagens/logoilhasnet.png" alt="IlhasNet — diminuindo a distância entre as pessoas">
+            </a>
+
+            <p class="nav-caption">MENU PRINCIPAL</p>
+            <nav class="main-nav" aria-label="Menu principal">
+                <!-- data-view informa ao JavaScript qual seção deve ser exibida. -->
+                <button class="nav-link active" type="button" data-view="dashboard"><span aria-hidden="true">◫</span> Visão geral</button>
+                <button class="nav-link" type="button" data-view="services"><span aria-hidden="true">⌁</span> Serviços</button>
+                <button class="nav-link" type="button" data-view="technicians"><span aria-hidden="true">♙</span> Técnicos</button>
+                <button class="nav-link" type="button" data-view="materials"><span aria-hidden="true">▤</span> Materiais</button>
+            </nav>
+
+            <div class="sidebar-bottom">
+                <div class="team-card">
+                    <span class="team-dot"></span>
+                    <div><strong>Operação ativa</strong><small>Controle da equipe em campo</small></div>
+                </div>
+                <small class="sidebar-foot">IlhasNet <span>•</span> Painel operacional</small>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <!-- Cabeçalho com a seção ativa, data atual e identificação do usuário. -->
+            <header class="topbar">
+                <div class="breadcrumb"><span>Operação</span><span class="breadcrumb-separator">/</span><strong id="breadcrumb-current">Visão geral</strong></div>
+                <div class="topbar-right">
+                    <span class="today-label" id="today-label"></span>
+                    <span class="user-avatar" aria-label="Usuário">IN</span>
+                </div>
+            </header>
+
+            <div class="content-wrap">
+                <!-- Título e ação principal da tela atual. -->
+                <div class="page-heading">
+                    <div>
+                        <p class="eyebrow">CENTRAL DE OPERAÇÕES</p>
+                        <h1 id="page-title">Visão geral</h1>
+                        <p class="page-subtitle" id="page-subtitle">Acompanhe a produtividade e as atividades da equipe.</p>
+                    </div>
+                    <button class="button button-primary" type="button" data-open-service><span aria-hidden="true">＋</span> Novo serviço</button>
+                </div>
+
+                <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+                <!-- Visão geral: indicadores, serviços recentes e atalhos. Os IDs são atualizados pelo JavaScript. -->
+                <section class="view-panel active" id="view-dashboard" aria-labelledby="page-title">
+                    <div class="stats-grid">
+                        <article class="stat-card">
+                            <div class="stat-top"><span class="stat-icon icon-blue">⌁</span><span class="stat-label">Serviços registrados</span></div>
+                            <strong class="stat-value" id="stat-services">0</strong>
+                            <span class="stat-note">Total de atendimentos cadastrados</span>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-top"><span class="stat-icon icon-green">✓</span><span class="stat-label">Concluídos</span></div>
+                            <strong class="stat-value" id="stat-completed">0</strong>
+                            <span class="stat-note">Serviços finalizados pela equipe</span>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-top"><span class="stat-icon icon-orange">◷</span><span class="stat-label">Em andamento</span></div>
+                            <strong class="stat-value" id="stat-progress">0</strong>
+                            <span class="stat-note">Atendimentos ainda em execução</span>
+                        </article>
+                        <article class="stat-card">
+                            <div class="stat-top"><span class="stat-icon icon-purple">♙</span><span class="stat-label">Técnicos cadastrados</span></div>
+                            <strong class="stat-value" id="stat-technicians">0</strong>
+                            <span class="stat-note">Profissionais na operação</span>
+                        </article>
+                    </div>
+
+                    <div class="dashboard-grid">
+                        <section class="panel recent-panel">
+                            <div class="panel-heading">
+                                <div><h2>Serviços recentes</h2><p>Últimos atendimentos registrados</p></div>
+                                <button class="text-button" type="button" data-go="services">Ver serviços <span aria-hidden="true">→</span></button>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead><tr><th>CLIENTE / SERVIÇO</th><th>TÉCNICO</th><th>DATA</th><th>STATUS</th></tr></thead>
+                                    <tbody id="recent-services"></tbody>
+                                </table>
+                            </div>
+                            <div class="empty-state" id="recent-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço por aqui</strong><p>Cadastre o primeiro atendimento para começar.</p></div>
+                        </section>
+
+                        <section class="panel quick-panel">
+                            <div class="panel-heading"><div><h2>Acesso rápido</h2><p>Atalhos para sua rotina</p></div></div>
+                            <button class="quick-link" type="button" data-open-service><span class="quick-icon quick-blue">＋</span><span><strong>Registrar serviço</strong><small>Atendimento e materiais utilizados</small></span><span class="quick-arrow">→</span></button>
+                            <button class="quick-link" type="button" data-go="technicians"><span class="quick-icon quick-green">♙</span><span><strong>Cadastrar técnico</strong><small>Adicionar alguém à equipe</small></span><span class="quick-arrow">→</span></button>
+                            <button class="quick-link" type="button" data-go="materials"><span class="quick-icon quick-orange">▤</span><span><strong>Ver materiais</strong><small>Consumo registrado nos serviços</small></span><span class="quick-arrow">→</span></button>
+                            <div class="tip-box"><span aria-hidden="true">✦</span><p><strong>Dica:</strong> registre os materiais durante o atendimento para manter o consumo sempre atualizado.</p></div>
+                        </section>
+                    </div>
+                </section>
+
+                <!-- Serviços: filtros e tabela preenchidos a partir dos cadastros salvos. -->
+                <section class="view-panel" id="view-services" aria-labelledby="page-title" hidden>
+                    <!-- Relatório do mês selecionado, com filtro por técnico e fila cronológica. -->
+                    <section class="panel report-panel">
+                        <div class="panel-heading">
+                            <div><h2>Relatório mensal por técnico</h2><p>Serviços concluídos e materiais consumidos no período</p></div>
+                        </div>
+                        <div class="report-controls">
+                            <label>Técnico
+                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por técnico">
+                                    <option value="">Todos os técnicos</option>
+                                </select>
+                            </label>
+                            <label>Mês de execução
+                                <input class="select-control" id="report-month-filter" type="month" aria-label="Selecionar mês do relatório">
+                            </label>
+                        </div>
+                        <div class="report-summary-grid">
+                            <div class="report-total-card">
+                                <span class="report-total-label">Serviços concluídos no mês</span>
+                                <strong id="report-service-count">0</strong>
+                                <span class="report-total-caption">conforme os filtros selecionados</span>
+                            </div>
+                            <section class="report-materials">
+                                <div class="report-section-heading"><h3>Total de materiais gastos</h3></div>
+                                <div class="table-wrap">
+                                    <table>
+                                        <thead><tr><th>MATERIAL</th><th>QUANTIDADE TOTAL</th><th>UNIDADE</th></tr></thead>
+                                        <tbody id="report-materials-table"></tbody>
+                                    </table>
+                                </div>
+                                <div class="empty-state" id="report-materials-empty"><span class="empty-icon">▤</span><strong>Sem materiais no período</strong><p>Os materiais informados nos serviços aparecerão aqui.</p></div>
+                            </section>
+                        </div>
+                        <section class="report-queue">
+                            <div class="report-section-heading"><h3>Fila de serviços</h3><p>Ordenada pela data de execução, da mais antiga para a mais recente</p></div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead><tr><th>ORDEM</th><th>CÓDIGO</th><th>CLIENTE</th><th>DATA DE EXECUÇÃO</th><th>MATERIAIS GASTOS</th></tr></thead>
+                                    <tbody id="report-service-queue"></tbody>
+                                </table>
+                            </div>
+                            <div class="empty-state" id="report-queue-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço no período</strong><p>Altere o mês ou o técnico para consultar outros serviços.</p></div>
+                        </section>
+                    </section>
+
+                    <section class="panel">
+                        <div class="panel-heading">
+                            <div><h2>Todos os serviços</h2><p>Atendimentos executados e em andamento</p></div>
+                            <button class="button button-primary button-small" type="button" data-open-service>＋ Novo serviço</button>
+                        </div>
+                        <div class="filter-row">
+                            <label class="search-box"><span aria-hidden="true">⌕</span><input id="service-search" type="search" placeholder="Buscar cliente, serviço ou técnico..." aria-label="Buscar serviços"></label>
+                            <select class="select-control" id="service-status-filter" aria-label="Filtrar por status">
+                                <option value="">Todos os status</option>
+                                <option value="Concluído">Concluído</option>
+                                <option value="Em andamento">Em andamento</option>
+                                <option value="Pendente">Pendente</option>
+                            </select>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead><tr><th>CLIENTE / SERVIÇO</th><th>TÉCNICO</th><th>DATA</th><th>MATERIAIS</th><th>STATUS</th><th></th></tr></thead>
+                                <tbody id="services-table"></tbody>
+                            </table>
+                        </div>
+                        <div class="empty-state" id="services-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço encontrado</strong><p>Registre um atendimento para preencher esta lista.</p></div>
+                    </section>
+                </section>
+
+                <!-- Técnicos: formulário de cadastro e lista da equipe. -->
+                <section class="view-panel" id="view-technicians" aria-labelledby="page-title" hidden>
+                    <div class="section-grid">
+                        <section class="panel form-panel">
+                            <div class="panel-heading"><div><h2>Novo técnico</h2><p>Cadastre os profissionais da equipe</p></div></div>
+                            <form id="technician-form" class="stack-form">
+                                <label>Nome completo<input name="name" type="text" placeholder="Ex.: Marcos Silva" required maxlength="80"></label>
+                                <label>Telefone<input name="phone" type="tel" placeholder="(00) 00000-0000" maxlength="24"></label>
+                                <label>E-mail<input name="email" type="email" placeholder="tecnico@ilhasnet.com.br" maxlength="120"></label>
+                                <button class="button button-primary" type="submit">Cadastrar técnico</button>
+                            </form>
+                        </section>
+                        <section class="panel list-panel">
+                            <div class="panel-heading"><div><h2>Equipe cadastrada</h2><p id="technician-count">0 profissionais</p></div></div>
+                            <div class="technician-list" id="technician-list"></div>
+                            <div class="empty-state" id="technicians-empty"><span class="empty-icon">♙</span><strong>Equipe ainda vazia</strong><p>Cadastre um técnico para vinculá-lo aos serviços.</p></div>
+                        </section>
+                    </div>
+                </section>
+
+                <!-- Materiais: resumo consolidado dos itens informados nos serviços. -->
+                <section class="view-panel" id="view-materials" aria-labelledby="page-title" hidden>
+                    <section class="panel">
+                        <div class="panel-heading">
+                            <div><h2>Consumo de materiais</h2><p>Materiais informados nos serviços registrados</p></div>
+                            <span class="summary-pill" id="materials-summary">0 itens utilizados</span>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead><tr><th>MATERIAL</th><th>QUANTIDADE TOTAL</th><th>UNIDADE</th><th>SERVIÇOS</th></tr></thead>
+                                <tbody id="materials-table"></tbody>
+                            </table>
+                        </div>
+                        <div class="empty-state" id="materials-empty"><span class="empty-icon">▤</span><strong>Nenhum material registrado</strong><p>Os materiais aparecem aqui quando informados em um serviço.</p></div>
+                    </section>
+                </section>
+            </div>
+            <footer class="page-footer">IlhasNet <span>•</span> Gestão de equipes e serviços de campo</footer>
+        </main>
+    </div>
+
+    <!-- Janela de cadastro de serviço; o JavaScript abre, valida e salva este formulário. -->
+    <dialog class="service-dialog" id="service-dialog" aria-labelledby="service-dialog-title">
+        <form id="service-form" class="dialog-form">
+            <div class="dialog-heading">
+                <div><p class="eyebrow">NOVO ATENDIMENTO</p><h2 id="service-dialog-title">Registrar serviço</h2></div>
+                <button class="icon-button" type="button" data-close-dialog aria-label="Fechar">×</button>
+            </div>
+            <div class="form-grid">
+                <label class="field-wide">Cliente<input name="client" type="text" placeholder="Nome do cliente" required maxlength="100"></label>
+                <label>Tipo de serviço<input name="type" type="text" placeholder="Ex.: Instalação de fibra" required maxlength="100"></label>
+                <label>Técnico responsável<select name="technicianId" id="service-technician" required></select></label>
+                <label>Data do atendimento<input name="date" type="date" required></label>
+                <label>Status<select name="status"><option>Concluído</option><option>Em andamento</option><option>Pendente</option></select></label>
+                <label class="field-wide">Endereço / localização<input name="address" type="text" placeholder="Rua, número, bairro ou referência" maxlength="160"></label>
+            </div>
+            <div class="materials-editor">
+                <div class="materials-title"><div><h3>Materiais utilizados</h3><p>Informe o que foi consumido neste atendimento</p></div><button class="text-button" id="add-material" type="button">＋ Adicionar item</button></div>
+                <!-- O JavaScript cria aqui os campos de cada material adicionado. -->
+                <div id="material-rows"></div>
+            </div>
+            <div class="dialog-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancelar</button><button class="button button-primary" type="submit">Salvar serviço</button></div>
+        </form>
+    </dialog>
+</body>
+</html>
