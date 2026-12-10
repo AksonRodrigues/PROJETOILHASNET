@@ -110,7 +110,6 @@
                         <h1 id="page-title">Visão geral</h1>
                         <p class="page-subtitle" id="page-subtitle">Acompanhe a produtividade e as atividades da equipe.</p>
                     </div>
-                    <button class="button button-primary" type="button" data-open-service><span aria-hidden="true">＋</span> Novo serviço</button>
                 </div>
 
                 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -179,10 +178,10 @@
                                         <span class="filter-chevron" aria-hidden="true">⌄</span>
                                     </summary>
                                     <div class="materials-filter-popover report-filter-popover" id="report-filter-panel">
-                                        <div class="mini-filter-heading"><strong>Filtrar relatório</strong><small>Escolha o técnico e o período</small></div>
+                                        <div class="mini-filter-heading"><strong>Filtrar relatório</strong><small>Escolha a equipe, o técnico e o período</small></div>
                                         <div class="report-controls">
-                                            <label>Técnico
-                                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por técnico">
+                                            <label>Equipe / técnico
+                                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por equipe ou técnico">
                                                     <option value="">Todos os técnicos</option>
                                                 </select>
                                             </label>
@@ -261,6 +260,9 @@
                                 <option value="Em andamento">Em andamento</option>
                                 <option value="Pendente">Pendente</option>
                             </select>
+                            <select class="select-control" id="service-technician-filter" aria-label="Filtrar por equipe ou técnico">
+                                <option value="">Todos os técnicos</option>
+                            </select>
                         </div>
                         <div class="table-wrap">
                             <table>
@@ -281,6 +283,12 @@
                                 <label>Nome completo<input name="name" type="text" placeholder="Ex.: Marcos Silva" required maxlength="80"></label>
                                 <label>Telefone<input name="phone" type="tel" placeholder="(00) 00000-0000" maxlength="24"></label>
                                 <label>E-mail<input name="email" type="email" placeholder="tecnico@ilhasnet.com.br" maxlength="120"></label>
+                                <label>Equipe
+                                    <select name="team" required>
+                                        <option value="internal">Equipe interna</option>
+                                        <option value="outsourced">Equipe terceirizada</option>
+                                    </select>
+                                </label>
                                 <button class="button button-primary" type="submit">Cadastrar técnico</button>
                             </form>
                         </section>
@@ -306,11 +314,11 @@
                                         <span class="filter-chevron" aria-hidden="true">⌄</span>
                                     </summary>
                                     <div class="materials-filter-popover" id="materials-filter-panel">
-                                        <div class="mini-filter-heading"><strong>Filtrar consumo</strong><small>Escolha o mês e o técnico</small></div>
+                                        <div class="mini-filter-heading"><strong>Filtrar consumo</strong><small>Escolha o mês, a equipe e o técnico</small></div>
                                         <label for="materials-month-filter">Mês
                                             <input class="select-control" id="materials-month-filter" type="month">
                                         </label>
-                                        <label for="materials-technician-filter">Técnico
+                                        <label for="materials-technician-filter">Equipe / técnico
                                             <select class="select-control" id="materials-technician-filter">
                                                 <option value="">Todos os técnicos</option>
                                             </select>

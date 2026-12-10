@@ -204,7 +204,7 @@ td:first-child, th:first-child { padding-left: 19px; }
 .form-panel, .list-panel { padding-bottom: 18px; }
 .stack-form { display: grid; gap: 13px; padding: 0 19px; }
 .stack-form label, .dialog-form label { display: grid; gap: 6px; color: #596c74; font-size: 10px; font-weight: 600; }
-.stack-form input, .dialog-form input, .dialog-form select, .select-control, .material-row input, .material-row select { width: 100%; min-width: 0; height: 39px; padding: 0 11px; border: 1px solid #e3e9eb; border-radius: 6px; outline: none; color: #344a54; background: #fff; font-size: 11px; }
+.stack-form input, .stack-form select, .dialog-form input, .dialog-form select, .select-control, .material-row input, .material-row select { width: 100%; min-width: 0; height: 39px; padding: 0 11px; border: 1px solid #e3e9eb; border-radius: 6px; outline: none; color: #344a54; background: #fff; font-size: 11px; }
 .stack-form input:focus, .dialog-form input:focus, .dialog-form select:focus, .select-control:focus, .material-row input:focus, .material-row select:focus, .search-box:focus-within { border-color: #7d9ecb; box-shadow: 0 0 0 3px #244b7b14; }
 input::placeholder { color: #aab4b8; }
 .stack-form .button { margin-top: 3px; }

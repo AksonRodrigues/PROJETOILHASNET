@@ -8,6 +8,10 @@ const STATUS_CLASS = {
     'Em andamento': 'status-andamento',
     'Pendente': 'status-pendente'
 };
+const TEAM_LABELS = {
+    internal: 'Equipe interna',
+    outsourced: 'Equipe terceirizada'
+};
 const VIEW_INFO = {
     dashboard: ['Visão geral', 'Acompanhe a produtividade e as atividades da equipe.'],
     services: ['Serviços', 'Consulte e gerencie os atendimentos da operação.'],
@@ -127,6 +131,10 @@ function loadState() {
         }
         state = {
             ...parsed,
+            technicians: parsed.technicians.map(technician => ({
+                ...technician,
+                team: technician.team === 'outsourced' ? 'outsourced' : 'internal'
+            })),
             services: parsed.services.map((service, index) => ({
                 ...service,
                 code: service.code || `OS-${String(parsed.services.length - index).padStart(5, '0')}`
@@ -349,6 +357,38 @@ function getTechnicianName(id) {
     return technician ? technician.name : 'Técnico não encontrado';
 }
 
+function getTechnicianTeam(id) {
+    const technician = state.technicians.find(item => item.id === id);
+    return technician?.team === 'outsourced' ? 'outsourced' : 'internal';
+}
+
+function matchesTechnicianFilter(technicianId, filter) {
+    if (!filter) return true;
+    if (filter === 'team:internal') return getTechnicianTeam(technicianId) === 'internal';
+    if (filter === 'team:outsourced') return getTechnicianTeam(technicianId) === 'outsourced';
+    return technicianId === filter;
+}
+
+function getTechnicianFilterLabel(filter) {
+    if (filter === 'team:internal') return TEAM_LABELS.internal;
+    if (filter === 'team:outsourced') return TEAM_LABELS.outsourced;
+    return state.technicians.find(technician => technician.id === filter)?.name || 'Todos os técnicos';
+}
+
+function buildTechnicianFilterOptions(selectedFilter = '') {
+    const internal = state.technicians.filter(technician => technician.team !== 'outsourced');
+    const outsourced = state.technicians.filter(technician => technician.team === 'outsourced');
+    const buildOptions = technicians => technicians
+        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
+        .join('');
+    let html = '<option value="">Todos os técnicos</option>';
+    html += `<option value="team:internal">${TEAM_LABELS.internal}</option>`;
+    html += `<option value="team:outsourced">${TEAM_LABELS.outsourced}</option>`;
+    if (internal.length) html += `<optgroup label="${TEAM_LABELS.internal}">${buildOptions(internal)}</optgroup>`;
+    if (outsourced.length) html += `<optgroup label="${TEAM_LABELS.outsourced}">${buildOptions(outsourced)}</optgroup>`;
+    return [html, selectedFilter];
+}
+
 // Soma as quantidades de materiais de um serviço.
 function getMaterialCount(service) {
     return (Array.isArray(service.materials) ? service.materials : [])
@@ -396,8 +436,10 @@ function updateRecentServices() {
 function updateServicesTable() {
     const query = document.querySelector('#service-search').value.trim().toLocaleLowerCase('pt-BR');
     const status = document.querySelector('#service-status-filter').value;
+    const technicianFilter = document.querySelector('#service-technician-filter')?.value || '';
     const filtered = [...state.services]
         .filter(service => !status || service.status === status)
+        .filter(service => matchesTechnicianFilter(service.technicianId, technicianFilter))
         .filter(service => {
             const values = [service.client, service.type, getTechnicianName(service.technicianId)];
             return values.some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
@@ -410,9 +452,9 @@ function updateServicesTable() {
 // Desenha a equipe e sincroniza o seletor de técnicos do formulário de serviço.
 function updateTechnicians() {
     const list = document.querySelector('#technician-list');
-    list.innerHTML = [...state.technicians].map(technician => {
+    const renderTechnicianItem = technician => {
         const initials = String(technician.name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase('pt-BR');
-        const contact = technician.phone || technician.email || 'Sem contato informado';
+        const contact = `${technician.phone || technician.email || 'Sem contato informado'} · ${TEAM_LABELS[technician.team] || TEAM_LABELS.internal}`;
         const hasServices = state.services.some(service => service.technicianId === technician.id);
         const deleteButton = hasServices
             ? ''
@@ -422,30 +464,46 @@ function updateTechnicians() {
             <span class="technician-info"><strong>${escapeHtml(technician.name)}</strong><small>${escapeHtml(contact)}</small></span>
             ${deleteButton}
         </div>`;
-    }).join('');
+    };
+    const renderTeam = (team, label) => {
+        const technicians = state.technicians.filter(technician => (technician.team || 'internal') === team);
+        return `<div class="report-section-heading"><h3>${label}</h3><p>${technicians.length} ${technicians.length === 1 ? 'profissional' : 'profissionais'}</p></div>
+            ${technicians.map(renderTechnicianItem).join('')}`;
+    };
+    list.innerHTML = renderTeam('internal', TEAM_LABELS.internal)
+        + renderTeam('outsourced', TEAM_LABELS.outsourced);
     document.querySelector('#technicians-empty').classList.toggle('visible', state.technicians.length === 0);
     document.querySelector('#technician-count').textContent = `${state.technicians.length} ${state.technicians.length === 1 ? 'profissional' : 'profissionais'}`;
 
     const select = document.querySelector('#service-technician');
     const currentValue = select.value;
-    select.innerHTML = '<option value="">Selecione o técnico</option>' + state.technicians
+    const internal = state.technicians.filter(technician => technician.team !== 'outsourced');
+    const outsourced = state.technicians.filter(technician => technician.team === 'outsourced');
+    const buildOptions = technicians => technicians
         .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
         .join('');
+    select.innerHTML = '<option value="">Selecione o técnico</option>'
+        + (internal.length ? `<optgroup label="${TEAM_LABELS.internal}">${buildOptions(internal)}</optgroup>` : '')
+        + (outsourced.length ? `<optgroup label="${TEAM_LABELS.outsourced}">${buildOptions(outsourced)}</optgroup>` : '');
     if (state.technicians.some(item => item.id === currentValue)) select.value = currentValue;
 
     const reportFilter = document.querySelector('#report-technician-filter');
     const selectedTechnician = reportFilter.value;
-    reportFilter.innerHTML = '<option value="">Todos os técnicos</option>' + state.technicians
-        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
-        .join('');
-    if (state.technicians.some(item => item.id === selectedTechnician)) reportFilter.value = selectedTechnician;
+    reportFilter.innerHTML = buildTechnicianFilterOptions(selectedTechnician)[0];
+    if (selectedTechnician === 'team:internal' || selectedTechnician === 'team:outsourced'
+        || state.technicians.some(item => item.id === selectedTechnician)) reportFilter.value = selectedTechnician;
 
     const materialsFilter = document.querySelector('#materials-technician-filter');
     const materialsTechnician = materialsFilter.value;
-    materialsFilter.innerHTML = '<option value="">Todos os técnicos</option>' + state.technicians
-        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
-        .join('');
-    if (state.technicians.some(item => item.id === materialsTechnician)) materialsFilter.value = materialsTechnician;
+    materialsFilter.innerHTML = buildTechnicianFilterOptions(materialsTechnician)[0];
+    if (materialsTechnician === 'team:internal' || materialsTechnician === 'team:outsourced'
+        || state.technicians.some(item => item.id === materialsTechnician)) materialsFilter.value = materialsTechnician;
+
+    const servicesFilter = document.querySelector('#service-technician-filter');
+    const servicesTechnician = servicesFilter.value;
+    servicesFilter.innerHTML = buildTechnicianFilterOptions(servicesTechnician)[0];
+    if (servicesTechnician === 'team:internal' || servicesTechnician === 'team:outsourced'
+        || state.technicians.some(item => item.id === servicesTechnician)) servicesFilter.value = servicesTechnician;
 }
 
 // Agrupa as quantidades por nome e unidade para reaproveitar nos relatórios.
@@ -472,11 +530,11 @@ function aggregateMaterials(services) {
 // Aplica os filtros do mini menu e atualiza os totais gerais e por técnico.
 function updateMaterials() {
     const month = document.querySelector('#materials-month-filter').value;
-    const technicianId = document.querySelector('#materials-technician-filter').value;
+    const technicianFilter = document.querySelector('#materials-technician-filter').value;
     const monthServices = state.services.filter(service => (
         service.date
         && service.date.slice(0, 7) === month
-        && (!technicianId || service.technicianId === technicianId)
+        && matchesTechnicianFilter(service.technicianId, technicianFilter)
     ));
     const items = aggregateMaterials(monthServices);
     document.querySelector('#materials-table').innerHTML = items.map(item => `<tr>
@@ -488,11 +546,11 @@ function updateMaterials() {
     document.querySelector('#materials-summary').textContent = `${items.length} ${items.length === 1 ? 'tipo de material' : 'tipos de material'}`;
     document.querySelector('#materials-empty').classList.toggle('visible', items.length === 0);
 
-    const selectedTechnician = state.technicians.find(technician => technician.id === technicianId);
+    const selectedLabel = getTechnicianFilterLabel(technicianFilter);
     const monthLabel = month
         ? new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(`${month}-02T12:00:00`))
         : 'mês não selecionado';
-    document.querySelector('#materials-filter-summary').textContent = `${selectedTechnician ? selectedTechnician.name : 'Todos os técnicos'} · ${monthLabel}`;
+    document.querySelector('#materials-filter-summary').textContent = `${selectedLabel} · ${monthLabel}`;
 
     const technicianGroups = new Map();
     monthServices.forEach(service => {
@@ -584,18 +642,18 @@ function updateReportPeriodControls() {
 
 // Filtra serviços concluídos por técnico e período e atualiza o relatório detalhado.
 function updateTechnicianReport() {
-    const technicianId = document.querySelector('#report-technician-filter').value;
+    const technicianFilter = document.querySelector('#report-technician-filter').value;
     const period = getReportPeriod();
     const services = state.services
         .map((service, index) => ({ service, index }))
         .filter(({ service }) => service.status === 'Concluído')
         .filter(({ service }) => period.start && service.date >= period.start && service.date <= period.end)
-        .filter(({ service }) => !technicianId || service.technicianId === technicianId)
+        .filter(({ service }) => matchesTechnicianFilter(service.technicianId, technicianFilter))
         .sort(compareQueueOrder);
 
     document.querySelector('#report-service-count').textContent = services.length;
-    const selectedTechnician = state.technicians.find(technician => technician.id === technicianId);
-    const reportSummary = `Técnico: ${selectedTechnician ? selectedTechnician.name : 'Todos os técnicos'} · Período: ${period.label}`;
+    const selectedLabel = getTechnicianFilterLabel(technicianFilter);
+    const reportSummary = `Técnico: ${selectedLabel} · Período: ${period.label}`;
     document.querySelector('#report-filter-summary').textContent = reportSummary;
     document.querySelector('#report-print-summary').textContent = reportSummary;
 
@@ -656,10 +714,9 @@ function updateTechnicianReport() {
 // Abre a impressão apenas do relatório; o navegador permite salvá-la como PDF.
 function exportReportPDF() {
     const period = getReportPeriod();
-    const selectedTechnician = state.technicians.find(
-        technician => technician.id === document.querySelector('#report-technician-filter').value
-    );
-    const filename = `${selectedTechnician ? selectedTechnician.name : 'Todos-os-tecnicos'}-${period.start}-${period.end}`
+    const technicianFilter = document.querySelector('#report-technician-filter').value;
+    const selectedLabel = getTechnicianFilterLabel(technicianFilter);
+    const filename = `${selectedLabel}-${period.start}-${period.end}`
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-zA-Z0-9-]+/g, '-')
@@ -876,7 +933,8 @@ document.querySelector('#technician-form').addEventListener('submit', event => {
         id: newId(),
         name: String(data.get('name')).trim(),
         phone: String(data.get('phone')).trim(),
-        email: String(data.get('email')).trim()
+        email: String(data.get('email')).trim(),
+        team: data.get('team') === 'outsourced' ? 'outsourced' : 'internal'
     };
     if (persist({ ...state, technicians: [...state.technicians, technician] })) {
         form.reset();
@@ -888,6 +946,7 @@ document.querySelector('#technician-form').addEventListener('submit', event => {
 // Atualiza os resultados quando o texto de busca ou o filtro de status muda.
 document.querySelector('#service-search').addEventListener('input', updateServicesTable);
 document.querySelector('#service-status-filter').addEventListener('change', updateServicesTable);
+document.querySelector('#service-technician-filter').addEventListener('change', updateServicesTable);
 document.querySelector('#report-technician-filter').addEventListener('change', updateTechnicianReport);
 document.querySelector('#report-period-type').addEventListener('change', updateReportPeriodControls);
 document.querySelector('#report-month-filter').addEventListener('input', updateTechnicianReport);
