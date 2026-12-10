@@ -326,6 +326,8 @@ input::placeholder { color: #aab4b8; }
     .stat-value { font-size: 22px; }
     .dashboard-grid, .section-grid { grid-template-columns: 1fr; }
     .dashboard-grid { gap: 13px; }
+    .filter-row { flex-direction: column; }
+    .filter-row .select-control { width: 100%; }
     .report-summary-grid { grid-template-columns: 1fr; }
     .report-total-card { min-height: 110px; }
     .report-technician-breakdown { grid-template-columns: 1fr; }
