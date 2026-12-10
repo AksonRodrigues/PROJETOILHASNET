@@ -167,21 +167,53 @@
 
                 <!-- Serviços: filtros e tabela preenchidos a partir dos cadastros salvos. -->
                 <section class="view-panel" id="view-services" aria-labelledby="page-title" hidden>
-                    <!-- Relatório do mês selecionado, com filtro por técnico e fila cronológica. -->
+                    <!-- Relatório do período selecionado, com filtro por técnico e fila cronológica. -->
                     <section class="panel report-panel">
                         <div class="panel-heading">
-                            <div><h2>Relatório mensal por técnico</h2><p>Serviços concluídos e materiais consumidos no período</p></div>
+                            <div><h2>Relatório detalhado por técnico</h2><p>Serviços concluídos e materiais consumidos no período selecionado. Na impressão, escolha "Salvar como PDF".</p></div>
+                            <div class="materials-heading-actions report-heading-actions">
+                                <details class="materials-filter-menu" id="report-filter-menu">
+                                    <summary class="materials-filter-trigger" aria-label="Abrir filtros do relatório" aria-controls="report-filter-panel">
+                                        <span class="filter-glyph" aria-hidden="true">☷</span>
+                                        <span>Filtros</span>
+                                        <span class="filter-chevron" aria-hidden="true">⌄</span>
+                                    </summary>
+                                    <div class="materials-filter-popover report-filter-popover" id="report-filter-panel">
+                                        <div class="mini-filter-heading"><strong>Filtrar relatório</strong><small>Escolha o técnico e o período</small></div>
+                                        <div class="report-controls">
+                                            <label>Técnico
+                                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por técnico">
+                                                    <option value="">Todos os técnicos</option>
+                                                </select>
+                                            </label>
+                                            <label>Período
+                                                <select class="select-control" id="report-period-type" aria-label="Tipo de período do relatório">
+                                                    <option value="month">Mensal</option>
+                                                    <option value="day">Diário</option>
+                                                    <option value="fortnight">A cada 15 dias</option>
+                                                </select>
+                                            </label>
+                                            <label class="period-field" id="report-month-field">Mês de execução
+                                                <input class="select-control" id="report-month-filter" type="month" aria-label="Selecionar mês do relatório">
+                                            </label>
+                                            <label class="period-field" id="report-date-field" hidden>Data de referência
+                                                <input class="select-control" id="report-date-filter" type="date" aria-label="Selecionar dia ou quinzena do relatório">
+                                            </label>
+                                        </div>
+                                        <p class="report-period-help" id="report-period-help" hidden>Na quinzena, qualquer data entre os dias 1 e 15 seleciona a primeira metade; do dia 16 em diante seleciona a segunda.</p>
+                                        <div class="materials-filter-footer">
+                                            <button class="materials-filter-reset" id="report-filter-reset" type="button">Restaurar filtros</button>
+                                        </div>
+                                    </div>
+                                </details>
+                                <button class="button button-primary button-small" id="export-report-pdf" type="button">Exportar PDF</button>
+                            </div>
                         </div>
-                        <div class="report-controls">
-                            <label>Técnico
-                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por técnico">
-                                    <option value="">Todos os técnicos</option>
-                                </select>
-                            </label>
-                            <label>Mês de execução
-                                <input class="select-control" id="report-month-filter" type="month" aria-label="Selecionar mês do relatório">
-                            </label>
+                        <div class="report-print-header">
+                            <h1>Relatório de serviços e materiais</h1>
+                            <p id="report-print-summary"></p>
                         </div>
+                        <p class="report-filter-summary" id="report-filter-summary"></p>
                         <div class="report-summary-grid">
                             <div class="report-total-card">
                                 <span class="report-total-label">Serviços concluídos no mês</span>
@@ -199,11 +231,16 @@
                                 <div class="empty-state" id="report-materials-empty"><span class="empty-icon">▤</span><strong>Sem materiais no período</strong><p>Os materiais informados nos serviços aparecerão aqui.</p></div>
                             </section>
                         </div>
+                        <section class="report-breakdown-section">
+                            <div class="report-section-heading"><h3>Detalhamento por técnico</h3><p>Quantidade de serviços concluídos e materiais gastos por profissional</p></div>
+                            <div class="report-technician-breakdown" id="report-technician-breakdown"></div>
+                            <div class="empty-state" id="report-breakdown-empty"><span class="empty-icon">♙</span><strong>Sem serviços concluídos no período</strong><p>O detalhamento por técnico aparecerá quando houver serviços finalizados.</p></div>
+                        </section>
                         <section class="report-queue">
                             <div class="report-section-heading"><h3>Fila de serviços</h3><p>Ordenada pela data de execução, da mais antiga para a mais recente</p></div>
                             <div class="table-wrap">
                                 <table>
-                                    <thead><tr><th>ORDEM</th><th>CÓDIGO</th><th>CLIENTE</th><th>DATA DE EXECUÇÃO</th><th>MATERIAIS GASTOS</th></tr></thead>
+                                    <thead><tr><th>ORDEM</th><th>CLIENTE</th><th>TÉCNICO</th><th>DATA DE EXECUÇÃO</th><th>MATERIAIS GASTOS</th></tr></thead>
                                     <tbody id="report-service-queue"></tbody>
                                 </table>
                             </div>
@@ -257,18 +294,50 @@
 
                 <!-- Materiais: resumo consolidado dos itens informados nos serviços. -->
                 <section class="view-panel" id="view-materials" aria-labelledby="page-title" hidden>
-                    <section class="panel">
+                    <section class="panel materials-panel">
                         <div class="panel-heading">
-                            <div><h2>Consumo de materiais</h2><p>Materiais informados nos serviços registrados</p></div>
-                            <span class="summary-pill" id="materials-summary">0 itens utilizados</span>
+                            <div><h2>Consumo de materiais</h2><p id="materials-filter-summary">Totais do mês por material e técnico</p></div>
+                            <div class="materials-heading-actions">
+                                <span class="summary-pill" id="materials-summary">0 tipos</span>
+                                <details class="materials-filter-menu" id="materials-filter-menu">
+                                    <summary class="materials-filter-trigger" aria-label="Abrir filtros de consumo" aria-controls="materials-filter-panel">
+                                        <span class="filter-glyph" aria-hidden="true">☷</span>
+                                        <span>Filtros</span>
+                                        <span class="filter-chevron" aria-hidden="true">⌄</span>
+                                    </summary>
+                                    <div class="materials-filter-popover" id="materials-filter-panel">
+                                        <div class="mini-filter-heading"><strong>Filtrar consumo</strong><small>Escolha o mês e o técnico</small></div>
+                                        <label for="materials-month-filter">Mês
+                                            <input class="select-control" id="materials-month-filter" type="month">
+                                        </label>
+                                        <label for="materials-technician-filter">Técnico
+                                            <select class="select-control" id="materials-technician-filter">
+                                                <option value="">Todos os técnicos</option>
+                                            </select>
+                                        </label>
+                                        <div class="materials-filter-footer">
+                                            <button class="materials-filter-reset" id="materials-filter-reset" type="button">Restaurar filtros</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            </div>
                         </div>
+                        <div class="report-section-heading"><h3>Total de materiais gastos no mês</h3></div>
                         <div class="table-wrap">
                             <table>
                                 <thead><tr><th>MATERIAL</th><th>QUANTIDADE TOTAL</th><th>UNIDADE</th><th>SERVIÇOS</th></tr></thead>
                                 <tbody id="materials-table"></tbody>
                             </table>
                         </div>
-                        <div class="empty-state" id="materials-empty"><span class="empty-icon">▤</span><strong>Nenhum material registrado</strong><p>Os materiais aparecem aqui quando informados em um serviço.</p></div>
+                        <div class="empty-state" id="materials-empty"><span class="empty-icon">▤</span><strong>Nenhum material neste mês</strong><p>Os materiais informados nos serviços aparecerão aqui.</p></div>
+                        <div class="report-section-heading"><h3>Consumo por técnico</h3><p>Quantidade de cada material utilizada por profissional</p></div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead><tr><th>TÉCNICO</th><th>MATERIAL</th><th>QUANTIDADE TOTAL</th><th>UNIDADE</th><th>SERVIÇOS</th></tr></thead>
+                                <tbody id="materials-technician-table"></tbody>
+                            </table>
+                        </div>
+                        <div class="empty-state" id="materials-technician-empty"><span class="empty-icon">♙</span><strong>Nenhum consumo por técnico neste mês</strong><p>O consumo será agrupado pelo técnico responsável no serviço.</p></div>
                     </section>
                 </section>
             </div>

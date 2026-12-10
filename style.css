@@ -157,11 +157,24 @@ td:first-child, th:first-child { padding-left: 19px; }
 .tip-box p { margin: 0; color: #8e7b5c; font-size: 9px; line-height: 1.55; }
 .tip-box strong { color: #755c35; }
 
-/* Relatório mensal: filtros, totais de materiais e fila cronológica dos serviços. */
-.report-panel { margin-bottom: 18px; }
-.report-controls { display: flex; gap: 12px; padding: 0 19px 16px; }
-.report-controls label { display: grid; width: min(240px, 50%); gap: 6px; color: #596c74; font-size: 10px; font-weight: 600; }
+/* Relatório por período: filtros, totais de materiais e fila cronológica. */
+.report-panel { margin-bottom: 18px; overflow: visible; }
+.report-panel > .panel-heading { position: relative; z-index: 5; }
+.report-panel > .panel-heading > div:first-child { min-width: 0; }
+.report-heading-actions { gap: 8px; }
+.report-heading-actions .materials-filter-menu { z-index: 6; }
+.report-filter-popover .report-controls { display: grid; gap: 11px; padding: 0; }
+.report-filter-popover .report-controls label { width: 100%; }
+.report-filter-popover .select-control { width: 100%; height: 33px; border-color: #e7ebf0; font-size: 10px; }
+.report-filter-popover .report-period-help { margin: 0; padding: 8px; border-radius: 6px; color: #748294; background: #f7f8fa; font-size: 9px; line-height: 1.5; }
+.report-filter-popover .report-period-help[hidden] { display: none; }
+.report-controls { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 19px 16px; }
+.report-controls label { display: grid; width: min(220px, 32%); gap: 6px; color: #596c74; font-size: 10px; font-weight: 600; }
 .report-controls .select-control { width: 100%; }
+.period-field[hidden] { display: none; }
+.report-period-help, .report-filter-summary { margin: -7px 19px 13px; color: #87949b; font-size: 9px; line-height: 1.5; }
+.report-filter-summary { margin-top: 0; color: #526a84; font-weight: 600; }
+.report-print-header { display: none; }
 .report-summary-grid { display: grid; grid-template-columns: minmax(180px, .55fr) minmax(0, 1.45fr); gap: 13px; padding: 0 19px 18px; }
 .report-total-card { display: flex; min-height: 145px; flex-direction: column; justify-content: center; padding: 18px; border: 1px solid #e0e9f4; border-radius: 9px; background: #f1f5fb; }
 .report-total-label { color: #5d708a; font-size: 10px; font-weight: 600; }
@@ -171,11 +184,18 @@ td:first-child, th:first-child { padding-left: 19px; }
 .report-section-heading { padding: 13px 15px; }
 .report-section-heading h3 { margin: 0; color: #344a5d; font-size: 11px; }
 .report-section-heading p { margin: 4px 0 0; color: #97a2a7; font-size: 9px; }
+.report-breakdown-section { margin: 0 19px 18px; overflow: hidden; border: 1px solid #edf0f1; border-radius: 9px; background: #fff; }
+.report-technician-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; padding: 0 13px 13px; }
+.report-tech-card { min-width: 0; overflow: hidden; border: 1px solid #edf0f1; border-radius: 8px; }
+.report-tech-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 12px; background: #f7f9fc; }
+.report-tech-heading h4 { margin: 0; overflow: hidden; color: #344a5d; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.report-tech-count { flex: 0 0 auto; color: #315f98; font-size: 9px; font-weight: 700; }
+.report-tech-card .table-wrap { border-top: 1px solid #edf0f1; }
+.report-tech-empty { margin: 0; padding: 13px; color: #87949b; font-size: 9px; }
 .report-materials .empty-state, .report-queue .empty-state { min-height: 120px; }
 .report-queue { margin: 0 19px 19px; }
 .report-queue .table-wrap { border-top: 1px solid #f0f2f3; }
 .queue-order { display: inline-grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: #315f98; background: #eaf1fa; font-size: 9px; font-weight: 700; }
-.service-code { color: #315f98; font-weight: 700; }
 
 /* Formulários, listas e filtros das áreas de serviços, técnicos e materiais. */
 .view-panel[hidden] { display: none; }
@@ -204,6 +224,29 @@ input::placeholder { color: #aab4b8; }
 .search-box input:focus { box-shadow: none; }
 .select-control { width: 155px; height: 36px; padding: 0 9px; font-size: 10px; }
 .summary-pill { padding: 7px 10px; border-radius: 20px; color: #315f98; background: #eaf1fa; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.materials-panel { overflow: visible; }
+.materials-panel > .panel-heading { position: relative; z-index: 5; }
+.materials-panel > .panel-heading > div { min-width: 0; }
+.materials-panel #materials-filter-summary { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.materials-heading-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.materials-panel .summary-pill { padding: 5px 8px; color: #788696; background: #f3f5f7; font-size: 8px; font-weight: 500; }
+.materials-filter-menu { position: relative; z-index: 6; }
+.materials-filter-trigger { display: flex; min-height: 30px; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; color: #748294; background: transparent; cursor: pointer; font-size: 9px; font-weight: 500; list-style: none; transition: background .15s, border-color .15s, color .15s; }
+.materials-filter-trigger::-webkit-details-marker { display: none; }
+.materials-filter-trigger:hover, .materials-filter-menu[open] .materials-filter-trigger { border-color: #e7ebf0; color: #526a84; background: #f7f8fa; }
+.filter-glyph { color: #8996a5; font-size: 11px; }
+.filter-chevron { color: #8291a3; font-size: 12px; transition: transform .15s; }
+.materials-filter-menu[open] .filter-chevron { transform: rotate(180deg); }
+.materials-filter-popover { position: absolute; top: calc(100% + 7px); right: 0; z-index: 20; display: grid; width: 248px; gap: 11px; padding: 14px; border: 1px solid #e7ebf0; border-radius: 9px; background: #fff; box-shadow: 0 10px 24px #182f4b1c; }
+.mini-filter-heading strong, .mini-filter-heading small { display: block; }
+.mini-filter-heading strong { color: #40566d; font-size: 10px; }
+.mini-filter-heading small { margin-top: 3px; color: #91a0ad; font-size: 9px; }
+.materials-filter-popover label { display: grid; gap: 5px; color: #748294; font-size: 9px; font-weight: 600; }
+.materials-filter-popover .select-control { width: 100%; height: 33px; border-color: #e7ebf0; font-size: 10px; }
+.materials-filter-footer { display: flex; justify-content: flex-end; padding-top: 8px; border-top: 1px solid #eef1f4; }
+.materials-filter-reset { padding: 4px 6px; border: 0; border-radius: 5px; color: #7d8997; background: transparent; font-size: 9px; font-weight: 500; }
+.materials-filter-reset:hover { color: #315f98; background: #f5f8fc; }
+.materials-filter-trigger:focus-visible, .materials-filter-reset:focus-visible { outline: 2px solid #7d9ecb; outline-offset: 2px; }
 .row-actions { display: flex; align-items: center; gap: 4px; }
 .edit-button, .delete-button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 5px; background: transparent; font-size: 15px; }
 .edit-button { color: #315f98; }
@@ -285,6 +328,7 @@ input::placeholder { color: #aab4b8; }
     .dashboard-grid { gap: 13px; }
     .report-summary-grid { grid-template-columns: 1fr; }
     .report-total-card { min-height: 110px; }
+    .report-technician-breakdown { grid-template-columns: 1fr; }
     .report-queue { margin-right: 13px; margin-left: 13px; }
     .page-footer { padding: 0 16px 18px; }
     .main-content { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
@@ -306,8 +350,14 @@ input::placeholder { color: #aab4b8; }
     .stat-label { font-size: 9px; }
     .stat-note { font-size: 8px; line-height: 1.4; }
     .panel-heading { padding-right: 13px; padding-left: 13px; }
+    .materials-heading-actions { gap: 5px; }
+    .materials-panel .summary-pill { padding: 5px 7px; }
+    .materials-filter-trigger { gap: 4px; padding: 0 7px; }
+    .materials-filter-popover { width: min(248px, calc(100vw - 42px)); }
     .filter-row { flex-direction: column; }
     .select-control { width: 100%; }
+    .report-panel > .panel-heading { flex-wrap: wrap; }
+    .report-heading-actions { gap: 5px; margin-left: auto; }
     .report-controls { flex-direction: column; padding-right: 13px; padding-left: 13px; }
     .report-controls label { width: 100%; }
     .report-summary-grid { padding-right: 13px; padding-left: 13px; }
@@ -321,4 +371,38 @@ input::placeholder { color: #aab4b8; }
     .material-row input, .material-row select { padding: 0 6px; font-size: 9px; }
     .materials-title { align-items: flex-start; }
     .materials-title .text-button { font-size: 9px; }
+}
+
+@page { size: A4 portrait; margin: 14mm; }
+
+@media print {
+    body { background: #fff !important; }
+    .auth-screen, .sidebar, .topbar, .page-heading, .page-footer, #toast { display: none !important; }
+    .app-shell { min-height: 0 !important; }
+    .main-content { min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
+    .content-wrap { max-width: none !important; padding: 0 !important; }
+    #view-services { display: block !important; }
+    #view-services > .panel:not(.report-panel) { display: none !important; }
+    .report-panel { overflow: visible; margin: 0; border: 0; box-shadow: none; }
+    .report-panel > .panel-heading { display: none; }
+    .report-controls,
+    .report-period-help,
+    .report-filter-summary { display: none !important; }
+    .report-print-header { display: block; padding-bottom: 12px; }
+    .report-print-header h1 { margin: 0 0 5px; font-size: 19px; }
+    .report-print-header p { margin: 0; color: #506477; font-size: 10px; }
+    .report-summary-grid { grid-template-columns: .5fr 1.5fr; padding: 0 0 12px; }
+    .report-total-card { min-height: 0; padding: 12px; }
+    .report-breakdown-section { margin: 0 0 12px; }
+    .report-technician-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 8px 8px; }
+    .report-queue { margin: 0; }
+    .report-panel .table-wrap { overflow: visible; }
+    .report-panel table { width: 100%; font-size: 8px; }
+    .report-panel th, .report-panel td { padding: 6px 5px; font-size: 8px; white-space: normal; }
+    .report-panel td:first-child, .report-panel th:first-child { padding-left: 6px; }
+    .report-section-heading { padding: 9px 10px; }
+    .report-total-card, .report-materials, .report-tech-card { break-inside: avoid-page; }
+    .report-tech-heading { padding: 7px; }
+    .report-tech-empty { padding: 8px; }
+    .empty-state:not(.visible) { display: none !important; }
 }

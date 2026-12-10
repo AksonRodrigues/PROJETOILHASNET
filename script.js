@@ -439,32 +439,81 @@ function updateTechnicians() {
         .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
         .join('');
     if (state.technicians.some(item => item.id === selectedTechnician)) reportFilter.value = selectedTechnician;
+
+    const materialsFilter = document.querySelector('#materials-technician-filter');
+    const materialsTechnician = materialsFilter.value;
+    materialsFilter.innerHTML = '<option value="">Todos os técnicos</option>' + state.technicians
+        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
+        .join('');
+    if (state.technicians.some(item => item.id === materialsTechnician)) materialsFilter.value = materialsTechnician;
 }
 
-// Agrupa materiais pelo nome e unidade, somando quantidades e serviços relacionados.
-function updateMaterials() {
+// Agrupa as quantidades por nome e unidade para reaproveitar nos relatórios.
+function aggregateMaterials(services) {
     const totals = new Map();
-    state.services.forEach(service => {
+    services.forEach(service => {
+        const countedForService = new Set();
         (Array.isArray(service.materials) ? service.materials : []).forEach(material => {
             const name = String(material.name || '').trim();
             const unit = String(material.unit || 'un');
             const key = `${name.toLocaleLowerCase('pt-BR')}|${unit}`;
             const current = totals.get(key) || { name, unit, quantity: 0, services: 0 };
             current.quantity += Number(material.quantity) || 0;
-            current.services += 1;
+            if (!countedForService.has(key)) {
+                current.services += 1;
+                countedForService.add(key);
+            }
             totals.set(key, current);
         });
     });
+    return [...totals.values()].sort((first, second) => first.name.localeCompare(second.name, 'pt-BR'));
+}
 
-    const items = [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+// Aplica os filtros do mini menu e atualiza os totais gerais e por técnico.
+function updateMaterials() {
+    const month = document.querySelector('#materials-month-filter').value;
+    const technicianId = document.querySelector('#materials-technician-filter').value;
+    const monthServices = state.services.filter(service => (
+        service.date
+        && service.date.slice(0, 7) === month
+        && (!technicianId || service.technicianId === technicianId)
+    ));
+    const items = aggregateMaterials(monthServices);
     document.querySelector('#materials-table').innerHTML = items.map(item => `<tr>
         <td><span class="cell-primary">${escapeHtml(item.name)}</span></td>
-        <td>${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(item.quantity)}</td>
+        <td>${formatQuantity(item.quantity)}</td>
         <td>${escapeHtml(item.unit)}</td>
         <td>${item.services}</td>
     </tr>`).join('');
     document.querySelector('#materials-summary').textContent = `${items.length} ${items.length === 1 ? 'tipo de material' : 'tipos de material'}`;
     document.querySelector('#materials-empty').classList.toggle('visible', items.length === 0);
+
+    const selectedTechnician = state.technicians.find(technician => technician.id === technicianId);
+    const monthLabel = month
+        ? new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(`${month}-02T12:00:00`))
+        : 'mês não selecionado';
+    document.querySelector('#materials-filter-summary').textContent = `${selectedTechnician ? selectedTechnician.name : 'Todos os técnicos'} · ${monthLabel}`;
+
+    const technicianGroups = new Map();
+    monthServices.forEach(service => {
+        const id = service.technicianId || 'unknown';
+        if (!technicianGroups.has(id)) {
+            technicianGroups.set(id, { name: getTechnicianName(service.technicianId), services: [] });
+        }
+        technicianGroups.get(id).services.push(service);
+    });
+    const technicianRows = [...technicianGroups.values()]
+        .flatMap(group => aggregateMaterials(group.services).map(material => ({ ...material, technician: group.name })))
+        .sort((first, second) => first.technician.localeCompare(second.technician, 'pt-BR')
+            || first.name.localeCompare(second.name, 'pt-BR'));
+    document.querySelector('#materials-technician-table').innerHTML = technicianRows.map(item => `<tr>
+        <td><span class="cell-primary">${escapeHtml(item.technician)}</span></td>
+        <td>${escapeHtml(item.name)}</td>
+        <td>${formatQuantity(item.quantity)}</td>
+        <td>${escapeHtml(item.unit)}</td>
+        <td>${item.services}</td>
+    </tr>`).join('');
+    document.querySelector('#materials-technician-empty').classList.toggle('visible', technicianRows.length === 0);
 }
 
 // Compara serviços para formar a fila em ordem de execução e, em empate, de cadastro.
@@ -486,33 +535,71 @@ function compareQueueOrder(first, second) {
     return second.index - first.index;
 }
 
-// Filtra serviços concluídos do mês e do técnico, soma materiais e enumera a fila.
+// Calcula os limites de data conforme o filtro mensal, diário ou quinzenal.
+function getReportPeriod() {
+    const periodType = document.querySelector('#report-period-type').value;
+    const monthValue = document.querySelector('#report-month-filter').value;
+    const dateValue = document.querySelector('#report-date-filter').value;
+
+    if (periodType === 'month') {
+        if (!monthValue) return { start: '', end: '', label: 'Selecione um mês' };
+        const [year, month] = monthValue.split('-').map(Number);
+        const lastDay = new Date(year, month, 0).getDate();
+        const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
+            .format(new Date(year, month - 1, 1));
+        return {
+            start: `${monthValue}-01`,
+            end: `${monthValue}-${String(lastDay).padStart(2, '0')}`,
+            label: monthName
+        };
+    }
+
+    if (!dateValue) return { start: '', end: '', label: 'Selecione uma data' };
+    if (periodType === 'day') {
+        return { start: dateValue, end: dateValue, label: formatDate(dateValue) };
+    }
+
+    const [year, month, day] = dateValue.split('-').map(Number);
+    const lastDay = new Date(year, month, 0).getDate();
+    const firstFortnight = day <= 15;
+    const startDay = firstFortnight ? 1 : 16;
+    const endDay = firstFortnight ? 15 : lastDay;
+    const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
+        .format(new Date(year, month - 1, 1));
+    return {
+        start: `${year}-${String(month).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`,
+        end: `${year}-${String(month).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`,
+        label: `${firstFortnight ? '1ª quinzena (1 a 15)' : `2ª quinzena (16 a ${lastDay})`} de ${monthName}`
+    };
+}
+
+function updateReportPeriodControls() {
+    const isMonthly = document.querySelector('#report-period-type').value === 'month';
+    const isFortnight = document.querySelector('#report-period-type').value === 'fortnight';
+    document.querySelector('#report-month-field').hidden = !isMonthly;
+    document.querySelector('#report-date-field').hidden = isMonthly;
+    document.querySelector('#report-period-help').hidden = !isFortnight;
+    updateTechnicianReport();
+}
+
+// Filtra serviços concluídos por técnico e período e atualiza o relatório detalhado.
 function updateTechnicianReport() {
     const technicianId = document.querySelector('#report-technician-filter').value;
-    const month = document.querySelector('#report-month-filter').value;
+    const period = getReportPeriod();
     const services = state.services
         .map((service, index) => ({ service, index }))
         .filter(({ service }) => service.status === 'Concluído')
-        .filter(({ service }) => service.date && service.date.slice(0, 7) === month)
+        .filter(({ service }) => period.start && service.date >= period.start && service.date <= period.end)
         .filter(({ service }) => !technicianId || service.technicianId === technicianId)
         .sort(compareQueueOrder);
 
     document.querySelector('#report-service-count').textContent = services.length;
+    const selectedTechnician = state.technicians.find(technician => technician.id === technicianId);
+    const reportSummary = `Técnico: ${selectedTechnician ? selectedTechnician.name : 'Todos os técnicos'} · Período: ${period.label}`;
+    document.querySelector('#report-filter-summary').textContent = reportSummary;
+    document.querySelector('#report-print-summary').textContent = reportSummary;
 
-    const materialTotals = new Map();
-    services.forEach(({ service }) => {
-        (Array.isArray(service.materials) ? service.materials : []).forEach(material => {
-            const name = String(material.name || '').trim();
-            if (!name) return;
-            const unit = String(material.unit || 'un');
-            const key = `${name.toLocaleLowerCase('pt-BR')}|${unit}`;
-            const total = materialTotals.get(key) || { name, unit, quantity: 0 };
-            total.quantity += Number(material.quantity) || 0;
-            materialTotals.set(key, total);
-        });
-    });
-
-    const materials = [...materialTotals.values()].sort((first, second) => first.name.localeCompare(second.name, 'pt-BR'));
+    const materials = aggregateMaterials(services.map(({ service }) => service));
     document.querySelector('#report-materials-table').innerHTML = materials.map(material => `<tr>
         <td><span class="cell-primary">${escapeHtml(material.name)}</span></td>
         <td>${formatQuantity(material.quantity)}</td>
@@ -520,19 +607,67 @@ function updateTechnicianReport() {
     </tr>`).join('');
     document.querySelector('#report-materials-empty').classList.toggle('visible', materials.length === 0);
 
+    const technicianGroups = new Map();
+    services.forEach(({ service }) => {
+        const key = service.technicianId || 'unknown';
+        if (!technicianGroups.has(key)) {
+            technicianGroups.set(key, { name: getTechnicianName(service.technicianId), services: [] });
+        }
+        technicianGroups.get(key).services.push(service);
+    });
+    document.querySelector('#report-technician-breakdown').innerHTML = [...technicianGroups.values()]
+        .map(group => {
+            const technicianMaterials = aggregateMaterials(group.services);
+            const materialsTable = technicianMaterials.length
+                ? `<div class="table-wrap"><table>
+                    <thead><tr><th>MATERIAL</th><th>QUANTIDADE</th><th>UNIDADE</th></tr></thead>
+                    <tbody>${technicianMaterials.map(material => `<tr>
+                        <td>${escapeHtml(material.name)}</td>
+                        <td>${formatQuantity(material.quantity)}</td>
+                        <td>${escapeHtml(material.unit)}</td>
+                    </tr>`).join('')}</tbody>
+                </table></div>`
+                : '<p class="report-tech-empty">Nenhum material informado para este técnico.</p>';
+            return `<article class="report-tech-card">
+                <div class="report-tech-heading">
+                    <h4>${escapeHtml(group.name)}</h4>
+                    <span class="report-tech-count">${group.services.length} ${group.services.length === 1 ? 'serviço' : 'serviços'}</span>
+                </div>
+                ${materialsTable}
+            </article>`;
+        }).join('');
+    document.querySelector('#report-breakdown-empty').classList.toggle('visible', services.length === 0);
+
     document.querySelector('#report-service-queue').innerHTML = services.map(({ service }, index) => {
         const usedMaterials = (Array.isArray(service.materials) ? service.materials : [])
             .map(material => `${escapeHtml(material.name)}: ${formatQuantity(Number(material.quantity) || 0)} ${escapeHtml(material.unit || 'un')}`)
             .join(' · ');
         return `<tr>
             <td><span class="queue-order">${index + 1}</span></td>
-            <td><span class="service-code">${escapeHtml(getServiceCode(service))}</span></td>
             <td><span class="cell-primary">${escapeHtml(service.client)}</span></td>
+            <td>${escapeHtml(getTechnicianName(service.technicianId))}</td>
             <td>${formatDate(service.date)}</td>
             <td>${usedMaterials || '—'}</td>
         </tr>`;
     }).join('');
     document.querySelector('#report-queue-empty').classList.toggle('visible', services.length === 0);
+}
+
+// Abre a impressão apenas do relatório; o navegador permite salvá-la como PDF.
+function exportReportPDF() {
+    const period = getReportPeriod();
+    const selectedTechnician = state.technicians.find(
+        technician => technician.id === document.querySelector('#report-technician-filter').value
+    );
+    const filename = `${selectedTechnician ? selectedTechnician.name : 'Todos-os-tecnicos'}-${period.start}-${period.end}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9-]+/g, '-')
+        .replace(/-+/g, '-');
+    const previousTitle = document.title;
+    document.title = `Relatorio-IlhasNet-${filename}`;
+    window.addEventListener('afterprint', () => { document.title = previousTitle; }, { once: true });
+    window.print();
 }
 
 // Atualiza todas as áreas dependentes dos dados após uma inclusão ou exclusão.
@@ -691,6 +826,8 @@ document.querySelector('#today-label').textContent = new Intl.DateTimeFormat('pt
 
 // Inicialização: carrega os dados salvos, desenha a interface e conecta os eventos.
 document.querySelector('#report-month-filter').value = localMonthValue(new Date());
+document.querySelector('#report-date-filter').value = localDateValue(new Date());
+document.querySelector('#materials-month-filter').value = localMonthValue(new Date());
 
 // Conecta a entrada, o cadastro, a troca entre formulários e o encerramento da sessão.
 document.querySelector('#login-form').addEventListener('submit', handleLogin);
@@ -752,7 +889,38 @@ document.querySelector('#technician-form').addEventListener('submit', event => {
 document.querySelector('#service-search').addEventListener('input', updateServicesTable);
 document.querySelector('#service-status-filter').addEventListener('change', updateServicesTable);
 document.querySelector('#report-technician-filter').addEventListener('change', updateTechnicianReport);
+document.querySelector('#report-period-type').addEventListener('change', updateReportPeriodControls);
 document.querySelector('#report-month-filter').addEventListener('input', updateTechnicianReport);
+document.querySelector('#report-date-filter').addEventListener('input', updateTechnicianReport);
+document.querySelector('#export-report-pdf').addEventListener('click', exportReportPDF);
+document.querySelector('#materials-month-filter').addEventListener('input', updateMaterials);
+document.querySelector('#materials-technician-filter').addEventListener('change', updateMaterials);
+document.querySelector('#materials-filter-reset').addEventListener('click', () => {
+    document.querySelector('#materials-month-filter').value = localMonthValue(new Date());
+    document.querySelector('#materials-technician-filter').value = '';
+    updateMaterials();
+    document.querySelector('#materials-filter-menu').open = false;
+});
+document.querySelector('#report-filter-reset').addEventListener('click', () => {
+    document.querySelector('#report-technician-filter').value = '';
+    document.querySelector('#report-period-type').value = 'month';
+    document.querySelector('#report-month-filter').value = localMonthValue(new Date());
+    document.querySelector('#report-date-filter').value = localDateValue(new Date());
+    updateReportPeriodControls();
+    document.querySelector('#report-filter-menu').open = false;
+});
+document.addEventListener('click', event => {
+    ['#materials-filter-menu', '#report-filter-menu'].forEach(selector => {
+        const filterMenu = document.querySelector(selector);
+        if (filterMenu.open && !filterMenu.contains(event.target)) filterMenu.open = false;
+    });
+});
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+        document.querySelector('#materials-filter-menu').open = false;
+        document.querySelector('#report-filter-menu').open = false;
+    }
+});
 
 // Delegação de eventos para editar ou excluir serviços da tabela.
 document.querySelector('#services-table').addEventListener('click', event => {
