@@ -10,8 +10,62 @@
     <script src="script.js" defer></script>
 </head>
 <body>
+    <!-- Acesso local de demonstração; o painel fica oculto até a autenticação no navegador. -->
+    <main class="auth-screen" id="auth-screen">
+        <div class="auth-wrap">
+            <div class="auth-brand">
+                <img src="imagens/logoilhasnet.png" alt="IlhasNet — diminuindo a distância entre as pessoas">
+            </div>
+            <section class="auth-card">
+                <div class="auth-message" id="auth-message" role="status" aria-live="polite" hidden></div>
+                <aside class="auth-notice">
+                    <strong>Modo demonstração</strong>
+                    <p>As contas e os dados ficam somente neste navegador. Este acesso não substitui autenticação por servidor; não use senhas reais ou reutilizadas.</p>
+                </aside>
+
+                <section class="auth-panel" id="login-panel">
+                    <p class="eyebrow">BEM-VINDO DE VOLTA</p>
+                    <h1>Acessar o painel</h1>
+                    <p class="auth-subtitle">Entre com seu e-mail e sua senha cadastrados neste navegador.</p>
+                    <form id="login-form" class="auth-form">
+                        <label>E-mail
+                            <input name="email" type="email" autocomplete="username" required maxlength="120" placeholder="voce@exemplo.com">
+                        </label>
+                        <label>Senha
+                            <input name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="Sua senha">
+                        </label>
+                        <button class="button button-primary" type="submit">Entrar</button>
+                    </form>
+                    <p class="auth-switch">Ainda não tem uma conta? <button type="button" data-auth-mode="register">Criar cadastro</button></p>
+                </section>
+
+                <section class="auth-panel" id="register-panel" hidden>
+                    <p class="eyebrow">NOVO ACESSO</p>
+                    <h1>Criar conta</h1>
+                    <p class="auth-subtitle">Cadastre um usuário para acessar o painel neste navegador.</p>
+                    <form id="register-form" class="auth-form">
+                        <label>Nome
+                            <input name="name" type="text" autocomplete="name" required maxlength="80" placeholder="Seu nome">
+                        </label>
+                        <label>E-mail
+                            <input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="voce@exemplo.com">
+                        </label>
+                        <label>Senha <span class="field-hint">Mínimo de 8 caracteres</span>
+                            <input name="password" type="password" autocomplete="new-password" required minlength="8" placeholder="Crie uma senha">
+                        </label>
+                        <label>Confirmar senha
+                            <input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" placeholder="Digite a senha novamente">
+                        </label>
+                        <button class="button button-primary" type="submit">Criar conta</button>
+                    </form>
+                    <p class="auth-switch">Já tem uma conta? <button type="button" data-auth-mode="login">Voltar para o login</button></p>
+                </section>
+            </section>
+        </div>
+    </main>
+
     <!-- Contêiner geral: organiza a navegação lateral e o conteúdo principal. -->
-    <div class="app-shell">
+    <div class="app-shell" id="app-shell" hidden>
         <aside class="sidebar">
             <!-- Identidade visual e navegação entre as telas do painel. -->
             <a class="brand" href="#" aria-label="IlhasNet, início">
@@ -42,7 +96,9 @@
                 <div class="breadcrumb"><span>Operação</span><span class="breadcrumb-separator">/</span><strong id="breadcrumb-current">Visão geral</strong></div>
                 <div class="topbar-right">
                     <span class="today-label" id="today-label"></span>
-                    <span class="user-avatar" aria-label="Usuário">IN</span>
+                    <span class="current-user" id="current-user"></span>
+                    <span class="user-avatar" id="user-avatar" aria-label="Usuário"></span>
+                    <button class="logout-button" id="logout-button" type="button">Sair</button>
                 </div>
             </header>
 
@@ -171,7 +227,7 @@
                         </div>
                         <div class="table-wrap">
                             <table>
-                                <thead><tr><th>CLIENTE / SERVIÇO</th><th>TÉCNICO</th><th>DATA</th><th>MATERIAIS</th><th>STATUS</th><th></th></tr></thead>
+                                <thead><tr><th>CLIENTE / SERVIÇO</th><th>TÉCNICO</th><th>DATA</th><th>MATERIAIS</th><th>STATUS</th><th>AÇÕES</th></tr></thead>
                                 <tbody id="services-table"></tbody>
                             </table>
                         </div>
@@ -224,7 +280,7 @@
     <dialog class="service-dialog" id="service-dialog" aria-labelledby="service-dialog-title">
         <form id="service-form" class="dialog-form">
             <div class="dialog-heading">
-                <div><p class="eyebrow">NOVO ATENDIMENTO</p><h2 id="service-dialog-title">Registrar serviço</h2></div>
+                <div><p class="eyebrow" id="service-dialog-eyebrow">NOVO ATENDIMENTO</p><h2 id="service-dialog-title">Registrar serviço</h2></div>
                 <button class="icon-button" type="button" data-close-dialog aria-label="Fechar">×</button>
             </div>
             <div class="form-grid">
@@ -240,7 +296,7 @@
                 <!-- O JavaScript cria aqui os campos de cada material adicionado. -->
                 <div id="material-rows"></div>
             </div>
-            <div class="dialog-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancelar</button><button class="button button-primary" type="submit">Salvar serviço</button></div>
+            <div class="dialog-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancelar</button><button class="button button-primary" id="service-submit-button" type="submit">Salvar serviço</button></div>
         </form>
     </dialog>
 </body>

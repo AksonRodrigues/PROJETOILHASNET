@@ -1,5 +1,8 @@
-// Chaves e rótulos que padronizam armazenamento, status e nomes das telas.
+// As contas e a sessão são locais; cada usuário tem seus próprios dados do painel.
 const STORAGE_KEY = 'ilhasnet-field-management-v1';
+const ACCOUNTS_STORAGE_KEY = 'ilhasnet-local-users-v1';
+const SESSION_STORAGE_KEY = 'ilhasnet-local-session-v1';
+const PASSWORD_ITERATIONS = 120000;
 const STATUS_CLASS = {
     'Concluído': 'status-concluido',
     'Em andamento': 'status-andamento',
@@ -14,9 +17,20 @@ const VIEW_INFO = {
 
 const toast = document.querySelector('#toast');
 const serviceDialog = document.querySelector('#service-dialog');
+const authScreen = document.querySelector('#auth-screen');
+const appShell = document.querySelector('#app-shell');
+const authMessage = document.querySelector('#auth-message');
 // state mantém os dados em memória enquanto a página está aberta.
 let state = { technicians: [], services: [] };
+let activeUser = null;
+let editingServiceId = null;
 let toastTimer;
+
+function showAuthMessage(message, success) {
+    authMessage.textContent = message;
+    authMessage.classList.toggle('success', Boolean(success));
+    authMessage.hidden = false;
+}
 
 // Mostra mensagens para confirmar ações ou avisar sobre erros; depois as oculta.
 function showToast(message, success) {
@@ -38,10 +52,74 @@ function escapeHtml(value) {
     })[character]);
 }
 
+// Lê os usuários cadastrados e informa se o armazenamento local estiver inválido.
+function readUsers() {
+    try {
+        const saved = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+        if (!saved) return [];
+        const users = JSON.parse(saved);
+        if (!Array.isArray(users) || users.some(user => (
+            !user || typeof user.id !== 'string' || typeof user.email !== 'string'
+            || typeof user.salt !== 'string' || typeof user.passwordHash !== 'string'
+        ))) {
+            throw new Error('Formato de contas inválido.');
+        }
+        return users;
+    } catch (error) {
+        showAuthMessage('Não foi possível ler as contas salvas neste navegador.');
+        console.error('Falha ao carregar as contas locais:', error);
+        return null;
+    }
+}
+
+function saveUsers(users) {
+    try {
+        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(users));
+        return true;
+    } catch (error) {
+        showAuthMessage('Não foi possível salvar a conta neste navegador. Verifique as permissões e o espaço disponível.');
+        console.error('Falha ao salvar as contas locais:', error);
+        return false;
+    }
+}
+
+function bytesToBase64(bytes) {
+    return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+}
+
+function base64ToBytes(value) {
+    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+}
+
+// Deriva um hash com salt e PBKDF2; a senha original não é armazenada.
+async function hashPassword(password, salt) {
+    if (!window.crypto || !window.crypto.subtle) {
+        throw new Error('A API Web Crypto não está disponível.');
+    }
+    const key = await window.crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+    );
+    const hash = await window.crypto.subtle.deriveBits({
+        name: 'PBKDF2',
+        salt,
+        iterations: PASSWORD_ITERATIONS,
+        hash: 'SHA-256'
+    }, key, 256);
+    return bytesToBase64(new Uint8Array(hash));
+}
+
+function getUserStorageKey(userId) {
+    return `${STORAGE_KEY}-${userId}`;
+}
+
 // Recupera os cadastros do localStorage, que mantém os dados neste navegador.
 function loadState() {
     try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        const saved = localStorage.getItem(getUserStorageKey(activeUser.id));
         if (!saved) return;
         const parsed = JSON.parse(saved);
         if (!parsed || !Array.isArray(parsed.technicians) || !Array.isArray(parsed.services)) {
@@ -63,13 +141,162 @@ function loadState() {
 // Salva uma cópia atualizada dos dados; só troca o estado se o salvamento funcionar.
 function persist(nextState) {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+        localStorage.setItem(getUserStorageKey(activeUser.id), JSON.stringify(nextState));
         state = nextState;
         return true;
     } catch (error) {
         showToast('Não foi possível salvar no navegador. Verifique o espaço disponível e as permissões de armazenamento.');
         console.error('Falha ao salvar os dados locais:', error);
         return false;
+    }
+}
+
+function updateUserDisplay(user) {
+    const name = user.name || user.email;
+    const initials = String(name).trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase('pt-BR');
+    document.querySelector('#current-user').textContent = name;
+    document.querySelector('#user-avatar').textContent = initials;
+    document.querySelector('#user-avatar').setAttribute('aria-label', `Usuário: ${name}`);
+}
+
+// Abre o painel após validar a conta e mantém os dados separados por usuário local.
+function startSession(user, users) {
+    try {
+        const userStorageKey = getUserStorageKey(user.id);
+        if (users[0] && users[0].id === user.id && localStorage.getItem(userStorageKey) === null) {
+            const legacyData = localStorage.getItem(STORAGE_KEY);
+            if (legacyData !== null) {
+                localStorage.setItem(userStorageKey, legacyData);
+                localStorage.removeItem(STORAGE_KEY);
+            }
+        }
+        sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ userId: user.id }));
+        activeUser = user;
+        updateUserDisplay(user);
+        authScreen.hidden = true;
+        appShell.hidden = false;
+        loadState();
+        render();
+        return true;
+    } catch (error) {
+        activeUser = null;
+        appShell.hidden = true;
+        authScreen.hidden = false;
+        showAuthMessage('Não foi possível iniciar a sessão neste navegador.');
+        console.error('Falha ao iniciar a sessão local:', error);
+        return false;
+    }
+}
+
+function setAuthMode(mode) {
+    const showRegister = mode === 'register';
+    document.querySelector('#login-panel').hidden = showRegister;
+    document.querySelector('#register-panel').hidden = !showRegister;
+    authMessage.hidden = true;
+}
+
+async function handleRegistration(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+
+    const data = new FormData(form);
+    const password = String(data.get('password'));
+    if (password !== String(data.get('confirmPassword'))) {
+        showAuthMessage('As senhas não coincidem.');
+        return;
+    }
+
+    const users = readUsers();
+    if (!users) return;
+    const email = String(data.get('email')).trim().toLocaleLowerCase('pt-BR');
+    if (users.some(user => user.email === email)) {
+        showAuthMessage('Já existe uma conta cadastrada com este e-mail neste navegador.');
+        return;
+    }
+
+    try {
+        const salt = window.crypto.getRandomValues(new Uint8Array(16));
+        const user = {
+            id: newId(),
+            name: String(data.get('name')).trim(),
+            email,
+            salt: bytesToBase64(salt),
+            passwordHash: await hashPassword(password, salt)
+        };
+        const updatedUsers = [...users, user];
+        if (saveUsers(updatedUsers) && startSession(user, updatedUsers)) {
+            form.reset();
+        }
+    } catch (error) {
+        showAuthMessage('Não foi possível proteger a senha neste navegador. Verifique se o navegador oferece suporte a Web Crypto.');
+        console.error('Falha ao derivar o hash da senha:', error);
+    }
+}
+
+async function handleLogin(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+
+    const users = readUsers();
+    if (!users) return;
+    const data = new FormData(form);
+    const email = String(data.get('email')).trim().toLocaleLowerCase('pt-BR');
+    const user = users.find(account => account.email === email);
+    if (!user) {
+        showAuthMessage('E-mail ou senha inválidos.');
+        return;
+    }
+
+    try {
+        const salt = base64ToBytes(user.salt);
+        const passwordHash = await hashPassword(String(data.get('password')), salt);
+        if (passwordHash !== user.passwordHash) {
+            showAuthMessage('E-mail ou senha inválidos.');
+            return;
+        }
+        startSession(user, users);
+    } catch (error) {
+        showAuthMessage('Não foi possível verificar a senha neste navegador.');
+        console.error('Falha ao validar a senha local:', error);
+    }
+}
+
+// Restaura a sessão da aba atual; sem sessão válida, mantém a tela de login aberta.
+function initializeAuthentication() {
+    const users = readUsers();
+    if (!users) return;
+
+    try {
+        const savedSession = sessionStorage.getItem(SESSION_STORAGE_KEY);
+        if (savedSession) {
+            const session = JSON.parse(savedSession);
+            const user = users.find(account => account.id === session.userId);
+            if (user && startSession(user, users)) return;
+            sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        }
+    } catch (error) {
+        showAuthMessage('A sessão salva não pôde ser restaurada. Entre novamente.');
+        console.error('Falha ao restaurar a sessão local:', error);
+    }
+    authScreen.hidden = false;
+    appShell.hidden = true;
+}
+
+function endSession() {
+    try {
+        sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        activeUser = null;
+        state = { technicians: [], services: [] };
+        appShell.hidden = true;
+        authScreen.hidden = false;
+        document.querySelector('#login-form').reset();
+        setAuthMode('login');
+        showAuthMessage('Sessão encerrada.', true);
+    } catch (error) {
+        showToast('Não foi possível encerrar a sessão neste navegador.');
+        console.error('Falha ao encerrar a sessão local:', error);
     }
 }
 
@@ -133,7 +360,10 @@ function serviceRow(service, includeActions) {
     const statusClass = STATUS_CLASS[service.status] || 'status-pendente';
     const materials = Array.isArray(service.materials) ? service.materials : [];
     const actionCell = includeActions
-        ? `<td><button class="delete-button" type="button" data-delete-service="${escapeHtml(service.id)}" aria-label="Excluir serviço" title="Excluir serviço">×</button></td>`
+        ? `<td><div class="row-actions">
+            <button class="edit-button" type="button" data-edit-service="${escapeHtml(service.id)}" aria-label="Editar serviço" title="Editar serviço">✎</button>
+            <button class="delete-button" type="button" data-delete-service="${escapeHtml(service.id)}" aria-label="Excluir serviço" title="Excluir serviço">×</button>
+        </div></td>`
         : '';
     return `<tr>
         <td><span class="cell-primary">${escapeHtml(service.client)}</span><span class="cell-secondary">${escapeHtml(getServiceCode(service))} · ${escapeHtml(service.type)}</span></td>
@@ -338,9 +568,46 @@ function openServiceDialog() {
         return;
     }
     const form = document.querySelector('#service-form');
+    editingServiceId = null;
     form.reset();
     form.elements.date.value = localDateValue(new Date());
     document.querySelector('#material-rows').replaceChildren();
+    document.querySelector('#service-dialog-eyebrow').textContent = 'NOVO ATENDIMENTO';
+    document.querySelector('#service-dialog-title').textContent = 'Registrar serviço';
+    document.querySelector('#service-submit-button').textContent = 'Salvar serviço';
+    serviceDialog.showModal();
+}
+
+// Carrega os dados do serviço selecionado no formulário para que possam ser corrigidos.
+function editService(serviceId) {
+    const service = state.services.find(item => item.id === serviceId);
+    if (!service) {
+        showToast('Não foi possível encontrar o serviço para edição.');
+        return;
+    }
+
+    const form = document.querySelector('#service-form');
+    form.reset();
+    document.querySelector('#material-rows').replaceChildren();
+    form.elements.client.value = service.client || '';
+    form.elements.type.value = service.type || '';
+    form.elements.technicianId.value = service.technicianId || '';
+    form.elements.date.value = service.date || '';
+    form.elements.status.value = service.status || 'Pendente';
+    form.elements.address.value = service.address || '';
+
+    (Array.isArray(service.materials) ? service.materials : []).forEach(material => {
+        addMaterialRow();
+        const row = document.querySelector('#material-rows').lastElementChild;
+        row.querySelector('[name="materialName"]').value = material.name || '';
+        row.querySelector('[name="materialQuantity"]').value = material.quantity ?? '';
+        row.querySelector('[name="materialUnit"]').value = material.unit || 'un';
+    });
+
+    editingServiceId = service.id;
+    document.querySelector('#service-dialog-eyebrow').textContent = `EDITANDO ${getServiceCode(service)}`;
+    document.querySelector('#service-dialog-title').textContent = 'Editar serviço';
+    document.querySelector('#service-submit-button').textContent = 'Salvar alterações';
     serviceDialog.showModal();
 }
 
@@ -358,7 +625,7 @@ function setView(view) {
     document.querySelector('#page-subtitle').textContent = VIEW_INFO[safeView][1];
 }
 
-// Valida o formulário do serviço, monta o objeto e persiste o novo cadastro.
+// Valida o formulário e cria um novo serviço ou atualiza o que está em edição.
 function handleServiceSubmit(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -383,10 +650,17 @@ function handleServiceSubmit(event) {
     }
 
     const data = new FormData(form);
+    const existingService = editingServiceId
+        ? state.services.find(item => item.id === editingServiceId)
+        : null;
+    if (editingServiceId && !existingService) {
+        showToast('O serviço não está mais disponível para atualização.');
+        return;
+    }
     const service = {
-        id: newId(),
-        code: nextServiceCode(),
-        createdAt: new Date().toISOString(),
+        id: existingService ? existingService.id : newId(),
+        code: existingService ? getServiceCode(existingService) : nextServiceCode(),
+        createdAt: existingService ? existingService.createdAt : new Date().toISOString(),
         client: String(data.get('client')).trim(),
         type: String(data.get('type')).trim(),
         technicianId: String(data.get('technicianId')),
@@ -395,10 +669,15 @@ function handleServiceSubmit(event) {
         address: String(data.get('address')).trim(),
         materials
     };
-    if (persist({ ...state, services: [service, ...state.services] })) {
+    const services = existingService
+        ? state.services.map(item => item.id === existingService.id ? service : item)
+        : [service, ...state.services];
+    if (persist({ ...state, services })) {
+        const wasEditing = Boolean(existingService);
+        editingServiceId = null;
         render();
         serviceDialog.close();
-        showToast('Serviço registrado com sucesso.', true);
+        showToast(wasEditing ? 'Serviço atualizado com sucesso.' : 'Serviço registrado com sucesso.', true);
     }
 }
 
@@ -412,8 +691,14 @@ document.querySelector('#today-label').textContent = new Intl.DateTimeFormat('pt
 
 // Inicialização: carrega os dados salvos, desenha a interface e conecta os eventos.
 document.querySelector('#report-month-filter').value = localMonthValue(new Date());
-loadState();
-render();
+
+// Conecta a entrada, o cadastro, a troca entre formulários e o encerramento da sessão.
+document.querySelector('#login-form').addEventListener('submit', handleLogin);
+document.querySelector('#register-form').addEventListener('submit', handleRegistration);
+document.querySelectorAll('[data-auth-mode]').forEach(button => {
+    button.addEventListener('click', () => setAuthMode(button.dataset.authMode));
+});
+document.querySelector('#logout-button').addEventListener('click', endSession);
 
 // Cada botão do menu mostra a tela indicada em seu atributo data-view.
 document.querySelectorAll('.nav-link').forEach(button => {
@@ -469,12 +754,18 @@ document.querySelector('#service-status-filter').addEventListener('change', upda
 document.querySelector('#report-technician-filter').addEventListener('change', updateTechnicianReport);
 document.querySelector('#report-month-filter').addEventListener('input', updateTechnicianReport);
 
-// Delegação de evento para excluir um serviço e seus materiais após confirmação.
+// Delegação de eventos para editar ou excluir serviços da tabela.
 document.querySelector('#services-table').addEventListener('click', event => {
-    const button = event.target.closest('[data-delete-service]');
-    if (!button) return;
+    const editButton = event.target.closest('[data-edit-service]');
+    if (editButton) {
+        editService(editButton.dataset.editService);
+        return;
+    }
+
+    const deleteButton = event.target.closest('[data-delete-service]');
+    if (!deleteButton) return;
     if (!window.confirm('Deseja excluir este serviço e seus materiais registrados?')) return;
-    const services = state.services.filter(service => service.id !== button.dataset.deleteService);
+    const services = state.services.filter(service => service.id !== deleteButton.dataset.deleteService);
     if (persist({ ...state, services })) {
         render();
         showToast('Serviço excluído.', true);
@@ -497,3 +788,6 @@ document.querySelector('#technician-list').addEventListener('click', event => {
         showToast('Técnico excluído.', true);
     }
 });
+
+// Sem uma sessão válida, a tela de autenticação permanece visível.
+initializeAuthentication();
