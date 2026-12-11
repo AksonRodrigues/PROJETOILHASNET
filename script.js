@@ -26,6 +26,8 @@ let editingServiceId = null;
 let editingTechnicianId = null;
 let toastTimer;
 let syncQueue = Promise.resolve();
+let loginWelcomeText = 'SEJA BEM-VINDO';
+const AUTH_VISIT_KEY = 'ilhasnet_auth_visit';
 
 function showAuthMessage(message, success) {
     authMessage.textContent = message;
@@ -68,7 +70,19 @@ function setAuthMode(mode) {
     const showRegister = mode === 'register';
     document.querySelector('#login-panel').hidden = showRegister;
     document.querySelector('#register-panel').hidden = !showRegister;
+    if (!showRegister) document.querySelector('#login-eyebrow').textContent = loginWelcomeText;
     authMessage.hidden = true;
+}
+function initializeLoginWelcome() {
+    let hasVisitedBefore = false;
+    try {
+        hasVisitedBefore = window.localStorage.getItem(AUTH_VISIT_KEY) === '1';
+        window.localStorage.setItem(AUTH_VISIT_KEY, '1');
+    } catch (error) {
+        console.warn('Não foi possível salvar o estado de primeira visita:', error);
+    }
+    loginWelcomeText = hasVisitedBefore ? 'BEM-VINDO DE VOLTA' : 'SEJA BEM-VINDO';
+    document.querySelector('#login-eyebrow').textContent = loginWelcomeText;
 }
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 function mapTechnician(row) {
@@ -226,6 +240,7 @@ async function handleLogin(event) {
 }
 async function initializeAuthentication() {
     try {
+        initializeLoginWelcome();
         if (!supabaseClient) throw new Error('O serviço de autenticação não foi carregado. Verifique sua conexão.');
         const { data, error } = await supabaseClient.auth.getSession();
         if (error) throw error;
