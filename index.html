@@ -7,10 +7,11 @@
     <title>IlhasNet | Gestão de campo</title>
     <!-- Carrega a aparência da página e o JavaScript após a leitura do HTML (defer). -->
     <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="script.js" defer></script>
 </head>
 <body>
-    <!-- Acesso local de demonstração; o painel fica oculto até a autenticação no navegador. -->
+    <!-- Acesso autenticado pelo Supabase; os dados são compartilhados pela equipe. -->
     <main class="auth-screen" id="auth-screen">
         <div class="auth-wrap">
             <div class="auth-brand">
@@ -19,14 +20,14 @@
             <section class="auth-card">
                 <div class="auth-message" id="auth-message" role="status" aria-live="polite" hidden></div>
                 <aside class="auth-notice">
-                    <strong>Modo demonstração</strong>
-                    <p>As contas e os dados ficam somente neste navegador. Este acesso não substitui autenticação por servidor; não use senhas reais ou reutilizadas.</p>
+                    <strong>Sistema online</strong>
+                    <p>Acesse com sua conta autorizada. Técnicos, ordens de serviço e materiais são compartilhados entre os usuários da equipe.</p>
                 </aside>
 
                 <section class="auth-panel" id="login-panel">
                     <p class="eyebrow">BEM-VINDO DE VOLTA</p>
                     <h1>Acessar o painel</h1>
-                    <p class="auth-subtitle">Entre com seu e-mail e sua senha cadastrados neste navegador.</p>
+                    <p class="auth-subtitle">Entre com seu e-mail e sua senha cadastrados no sistema.</p>
                     <form id="login-form" class="auth-form">
                         <label>E-mail
                             <input name="email" type="email" autocomplete="username" required maxlength="120" placeholder="voce@exemplo.com">
@@ -42,7 +43,7 @@
                 <section class="auth-panel" id="register-panel" hidden>
                     <p class="eyebrow">NOVO ACESSO</p>
                     <h1>Criar conta</h1>
-                    <p class="auth-subtitle">Cadastre um usuário para acessar o painel neste navegador.</p>
+                    <p class="auth-subtitle">Crie sua conta para acessar o painel compartilhado da equipe.</p>
                     <form id="register-form" class="auth-form">
                         <label>Nome
                             <input name="name" type="text" autocomplete="name" required maxlength="80" placeholder="Seu nome">
