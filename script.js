@@ -1,7 +1,8 @@
 // IlhasNet: autenticação e dados compartilhados pelo Supabase.
 const SUPABASE_URL = 'https://ypcorwbbpunezetrqvfw.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_X9u9X4ZhBSU1mGa7Y8yMEw_ivp0l8s4';
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const supabaseApi = window.supabase;
+const supabaseClient = supabaseApi?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const STATUS_CLASS = {
     'Concluído': 'status-concluido',
     'Em andamento': 'status-andamento',
@@ -37,6 +38,19 @@ function showToast(message, success) {
     toast.hidden = false;
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { toast.hidden = true; }, 5000);
+}
+function setButtonBusy(button, busy, busyText) {
+    if (!button) return;
+    if (busy) {
+        button.dataset.originalText = button.textContent;
+        button.textContent = busyText;
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+    } else {
+        button.textContent = button.dataset.originalText || button.textContent;
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+    }
 }
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -127,6 +141,8 @@ async function syncState(previous, next) {
     }
     for (const item of previous.services) {
         if (!newServices.has(item.id)) {
+            const { error: materialDeleteError } = await supabaseClient.from('materiais_os').delete().eq('ordem_servico_id', item.id);
+            if (materialDeleteError) throw materialDeleteError;
             const { error } = await supabaseClient.from('ordens_servico').delete().eq('id', item.id);
             if (error) throw error;
         }
@@ -153,6 +169,8 @@ async function startSession(user) {
         authScreen.hidden = true;
         appShell.hidden = false;
         render();
+        const initialView = window.location.hash.slice(1);
+        if (VIEW_INFO[initialView]) setView(initialView);
         return true;
     } catch (error) {
         activeUser = null;
@@ -167,34 +185,48 @@ async function handleRegistration(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
+    const submitButton = form.querySelector('[type="submit"]');
     const data = new FormData(form);
     const password = String(data.get('password'));
     if (password !== String(data.get('confirmPassword'))) return showAuthMessage('As senhas não coincidem.');
     const name = String(data.get('name')).trim();
     const email = String(data.get('email')).trim().toLowerCase();
-    const { data: result, error } = await supabaseClient.auth.signUp({ email, password, options: { data: { name } } });
-    if (error) return showAuthMessage(error.message);
-    form.reset();
-    if (result.session) {
-        await startSession(result.user);
-    } else {
-        showAuthMessage('Cadastro recebido! Confira o e-mail para confirmar a conta e depois faça login.', true);
-        setAuthMode('login');
+    if (!name) return showAuthMessage('Informe seu nome completo.');
+    setButtonBusy(submitButton, true, 'Criando conta...');
+    try {
+        const { data: result, error } = await supabaseClient.auth.signUp({ email, password, options: { data: { name } } });
+        if (error) return showAuthMessage(error.message);
+        form.reset();
+        if (result.session) {
+            await startSession(result.user);
+        } else {
+            showAuthMessage('Cadastro recebido! Confira o e-mail para confirmar a conta e depois faça login.', true);
+            setAuthMode('login');
+        }
+    } finally {
+        setButtonBusy(submitButton, false);
     }
 }
 async function handleLogin(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
+    const submitButton = form.querySelector('[type="submit"]');
     const data = new FormData(form);
-    const { data: result, error } = await supabaseClient.auth.signInWithPassword({
-        email: String(data.get('email')).trim().toLowerCase(), password: String(data.get('password'))
-    });
-    if (error) return showAuthMessage(error.message);
-    await startSession(result.user);
+    setButtonBusy(submitButton, true, 'Entrando...');
+    try {
+        const { data: result, error } = await supabaseClient.auth.signInWithPassword({
+            email: String(data.get('email')).trim().toLowerCase(), password: String(data.get('password'))
+        });
+        if (error) return showAuthMessage(error.message);
+        await startSession(result.user);
+    } finally {
+        setButtonBusy(submitButton, false);
+    }
 }
 async function initializeAuthentication() {
     try {
+        if (!supabaseClient) throw new Error('O serviço de autenticação não foi carregado. Verifique sua conexão.');
         const { data, error } = await supabaseClient.auth.getSession();
         if (error) throw error;
         if (data.session) await startSession(data.session.user);
@@ -203,6 +235,10 @@ async function initializeAuthentication() {
             if (event === 'SIGNED_OUT') {
                 activeUser = null; state = { technicians: [], services: [] };
                 appShell.hidden = true; authScreen.hidden = false;
+                if (serviceDialog.open) serviceDialog.close();
+                editingServiceId = null;
+                editingTechnicianId = null;
+                setAuthMode('login');
             }
         });
     } catch (error) {
@@ -212,14 +248,22 @@ async function initializeAuthentication() {
     }
 }
 async function endSession() {
-    const { error } = await supabaseClient.auth.signOut();
-    if (error) return showToast(`Não foi possível encerrar a sessão: ${error.message}`);
-    activeUser = null; state = { technicians: [], services: [] };
-    editingTechnicianId = null;
-    appShell.hidden = true; authScreen.hidden = false;
-    document.querySelector('#login-form').reset();
-    setAuthMode('login');
-    showAuthMessage('Sessão encerrada.', true);
+    const button = document.querySelector('#logout-button');
+    setButtonBusy(button, true, 'Saindo...');
+    try {
+        const { error } = await supabaseClient.auth.signOut();
+        if (error) return showToast(`Não foi possível encerrar a sessão: ${error.message}`);
+        activeUser = null; state = { technicians: [], services: [] };
+        editingTechnicianId = null;
+        editingServiceId = null;
+        if (serviceDialog.open) serviceDialog.close();
+        appShell.hidden = true; authScreen.hidden = false;
+        document.querySelector('#login-form').reset();
+        setAuthMode('login');
+        showAuthMessage('Sessão encerrada.', true);
+    } finally {
+        setButtonBusy(button, false);
+    }
 }
 
 // Cria identificadores únicos para técnicos e serviços.
@@ -734,11 +778,20 @@ function setView(view) {
         panel.classList.toggle('active', active);
         panel.hidden = !active;
     });
-    document.querySelectorAll('.nav-link').forEach(button => button.classList.toggle('active', button.dataset.view === safeView));
+    document.querySelectorAll('.nav-link').forEach(button => {
+        const active = button.dataset.view === safeView;
+        button.classList.toggle('active', active);
+        if (active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+    });
     document.querySelector('#page-title').textContent = VIEW_INFO[safeView][0];
     document.querySelector('#breadcrumb-current').textContent = VIEW_INFO[safeView][0];
     document.querySelector('#page-subtitle').textContent = VIEW_INFO[safeView][1];
     document.title = `IlhasNet | ${VIEW_INFO[safeView][0]}`;
+    if (history.replaceState) history.replaceState(null, '', `#${safeView}`);
+    if (window.matchMedia('(max-width: 760px)').matches) {
+        document.querySelector('.main-content').scrollIntoView({ block: 'start' });
+    }
 }
 
 // Valida o formulário e cria um novo serviço ou atualiza o que está em edição.

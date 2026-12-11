@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#122b3a">
+    <meta name="description" content="IlhasNet - gestão operacional de equipes, serviços e materiais de campo.">
     <title>IlhasNet | Gestão de campo</title>
     <!-- Carrega a aparência da página e o JavaScript após a leitura do HTML (defer). -->
     <link rel="stylesheet" href="style.css">
@@ -11,6 +12,11 @@
     <script src="script.js" defer></script>
 </head>
 <body>
+    <noscript>
+        <div style="position:fixed; inset:0; z-index:9999; display:grid; place-items:center; padding:24px; background:#102d43; color:#fff; text-align:center;">
+            Este sistema precisa do JavaScript habilitado para funcionar.
+        </div>
+    </noscript>
     <!-- Acesso autenticado pelo Supabase; os dados são compartilhados pela equipe. -->
     <main class="auth-screen" id="auth-screen">
         <div class="auth-wrap">
@@ -76,10 +82,10 @@
             <p class="nav-caption">MENU PRINCIPAL</p>
             <nav class="main-nav" aria-label="Menu principal">
                 <!-- data-view informa ao JavaScript qual seção deve ser exibida. -->
-                <button class="nav-link active" type="button" data-view="dashboard"><span aria-hidden="true">◫</span> Visão geral</button>
-                <button class="nav-link" type="button" data-view="services"><span aria-hidden="true">🔧</span> Serviços</button>
-                <button class="nav-link" type="button" data-view="technicians"><span aria-hidden="true">♙</span> Técnicos</button>
-                <button class="nav-link" type="button" data-view="materials"><span aria-hidden="true">▤</span> Materiais</button>
+                <button class="nav-link active" type="button" data-view="dashboard" aria-controls="view-dashboard" aria-current="page"><span aria-hidden="true">◫</span> Visão geral</button>
+                <button class="nav-link" type="button" data-view="services" aria-controls="view-services"><span aria-hidden="true">🔧</span> Serviços</button>
+                <button class="nav-link" type="button" data-view="technicians" aria-controls="view-technicians"><span aria-hidden="true">♙</span> Técnicos</button>
+                <button class="nav-link" type="button" data-view="materials" aria-controls="view-materials"><span aria-hidden="true">▤</span> Materiais</button>
             </nav>
 
             <div class="sidebar-bottom">
