@@ -1,43 +1,36 @@
-// As contas e a sessão são locais; cada usuário tem seus próprios dados do painel.
-const STORAGE_KEY = 'ilhasnet-field-management-v1';
-const ACCOUNTS_STORAGE_KEY = 'ilhasnet-local-users-v1';
-const SESSION_STORAGE_KEY = 'ilhasnet-local-session-v1';
-const PASSWORD_ITERATIONS = 120000;
+// IlhasNet: autenticação e dados compartilhados pelo Supabase.
+const SUPABASE_URL = 'https://ypcorwbbpunezetrqvfw.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_X9u9X4ZhBSU1mGa7Y8yMEw_ivp0l8s4';
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const STATUS_CLASS = {
     'Concluído': 'status-concluido',
     'Em andamento': 'status-andamento',
     'Pendente': 'status-pendente'
 };
-const TEAM_LABELS = {
-    internal: 'Equipe interna',
-    outsourced: 'Equipe terceirizada'
-};
+const TEAM_LABELS = { internal: 'Equipe interna', outsourced: 'Equipe terceirizada' };
 const VIEW_INFO = {
     dashboard: ['Visão geral', 'Acompanhe a produtividade e as atividades da equipe.'],
     services: ['Serviços', 'Consulte e gerencie os atendimentos da operação.'],
     technicians: ['Técnicos', 'Organize os profissionais da sua equipe de campo.'],
     materials: ['Materiais', 'Acompanhe o consumo registrado nos atendimentos.']
 };
-
 const toast = document.querySelector('#toast');
 const serviceDialog = document.querySelector('#service-dialog');
 const authScreen = document.querySelector('#auth-screen');
 const appShell = document.querySelector('#app-shell');
 const authMessage = document.querySelector('#auth-message');
-// state mantém os dados em memória enquanto a página está aberta.
 let state = { technicians: [], services: [] };
 let activeUser = null;
 let editingServiceId = null;
 let editingTechnicianId = null;
 let toastTimer;
+let syncQueue = Promise.resolve();
 
 function showAuthMessage(message, success) {
     authMessage.textContent = message;
     authMessage.classList.toggle('success', Boolean(success));
     authMessage.hidden = false;
 }
-
-// Mostra mensagens para confirmar ações ou avisar sobre erros; depois as oculta.
 function showToast(message, success) {
     toast.textContent = message;
     toast.classList.toggle('success', Boolean(success));
@@ -45,139 +38,11 @@ function showToast(message, success) {
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { toast.hidden = true; }, 5000);
 }
-
-// Escapa caracteres especiais antes de inserir texto do usuário em HTML.
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[character]);
 }
-
-// Lê os usuários cadastrados e informa se o armazenamento local estiver inválido.
-function readUsers() {
-    try {
-        const saved = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
-        if (!saved) return [];
-        const users = JSON.parse(saved);
-        if (!Array.isArray(users) || users.some(user => (
-            !user || typeof user.id !== 'string' || typeof user.email !== 'string'
-            || typeof user.salt !== 'string' || typeof user.passwordHash !== 'string'
-        ))) {
-            throw new Error('Formato de contas inválido.');
-        }
-        return users;
-    } catch (error) {
-        showAuthMessage('Não foi possível ler as contas salvas neste navegador.');
-        console.error('Falha ao carregar as contas locais:', error);
-        return null;
-    }
-}
-
-function saveUsers(users) {
-    try {
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(users));
-        return true;
-    } catch (error) {
-        showAuthMessage('Não foi possível salvar a conta neste navegador. Verifique as permissões e o espaço disponível.');
-        console.error('Falha ao salvar as contas locais:', error);
-        return false;
-    }
-}
-
-function bytesToBase64(bytes) {
-    return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
-}
-
-function base64ToBytes(value) {
-    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
-}
-
-// Deriva um hash com salt e PBKDF2; a senha original não é armazenada.
-async function hashPassword(password, salt) {
-    if (!window.crypto || !window.crypto.subtle) {
-        throw new Error('A API Web Crypto não está disponível.');
-    }
-    const key = await window.crypto.subtle.importKey(
-        'raw',
-        new TextEncoder().encode(password),
-        'PBKDF2',
-        false,
-        ['deriveBits']
-    );
-    const hash = await window.crypto.subtle.deriveBits({
-        name: 'PBKDF2',
-        salt,
-        iterations: PASSWORD_ITERATIONS,
-        hash: 'SHA-256'
-    }, key, 256);
-    return bytesToBase64(new Uint8Array(hash));
-}
-
-function getUserStorageKey(userId) {
-    return `${STORAGE_KEY}-${userId}`;
-}
-
-// Recupera os cadastros do localStorage, que mantém os dados neste navegador.
-function loadState() {
-    try {
-        const saved = localStorage.getItem(getUserStorageKey(activeUser.id));
-        if (!saved) return;
-        const parsed = JSON.parse(saved);
-        if (!parsed || !Array.isArray(parsed.technicians) || !Array.isArray(parsed.services)) {
-            throw new Error('Formato de dados inválido.');
-        }
-        let nextCode = parsed.services.reduce((highest, service) => {
-            const match = /^OS-(\d+)$/i.exec(service.code || '');
-            return match ? Math.max(highest, Number(match[1])) : highest;
-        }, 0);
-        state = {
-            ...parsed,
-            technicians: parsed.technicians.map(technician => ({
-                ...technician,
-                id: technician.id || newId(),
-                name: String(technician.name || '').trim(),
-                phone: String(technician.phone || '').trim(),
-                email: String(technician.email || '').trim(),
-                team: technician.team === 'outsourced' ? 'outsourced' : 'internal'
-            })),
-            services: parsed.services.map(service => {
-                let code = service.code;
-                if (!/^OS-\d+$/i.test(code || '')) {
-                    nextCode += 1;
-                    code = `OS-${String(nextCode).padStart(5, '0')}`;
-                }
-                return {
-                    ...service,
-                    id: service.id || newId(),
-                    code,
-                    status: STATUS_CLASS[service.status] ? service.status : 'Pendente',
-                    materials: Array.isArray(service.materials) ? service.materials : []
-                };
-            })
-        };
-    } catch (error) {
-        showToast('Não foi possível carregar os dados salvos. Os dados existentes foram preservados e não serão apagados.');
-        console.error('Falha ao carregar os dados locais:', error);
-    }
-}
-
-// Salva uma cópia atualizada dos dados; só troca o estado se o salvamento funcionar.
-function persist(nextState) {
-    try {
-        localStorage.setItem(getUserStorageKey(activeUser.id), JSON.stringify(nextState));
-        state = nextState;
-        return true;
-    } catch (error) {
-        showToast('Não foi possível salvar no navegador. Verifique o espaço disponível e as permissões de armazenamento.');
-        console.error('Falha ao salvar os dados locais:', error);
-        return false;
-    }
-}
-
 function updateUserDisplay(user) {
     const name = user.name || user.email;
     const initials = String(name).trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase('pt-BR');
@@ -185,147 +50,176 @@ function updateUserDisplay(user) {
     document.querySelector('#user-avatar').textContent = initials;
     document.querySelector('#user-avatar').setAttribute('aria-label', `Usuário: ${name}`);
 }
-
-// Abre o painel após validar a conta e mantém os dados separados por usuário local.
-function startSession(user, users) {
-    try {
-        const userStorageKey = getUserStorageKey(user.id);
-        if (users[0] && users[0].id === user.id && localStorage.getItem(userStorageKey) === null) {
-            const legacyData = localStorage.getItem(STORAGE_KEY);
-            if (legacyData !== null) {
-                localStorage.setItem(userStorageKey, legacyData);
-                localStorage.removeItem(STORAGE_KEY);
-            }
-        }
-        sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ userId: user.id }));
-        activeUser = user;
-        updateUserDisplay(user);
-        authScreen.hidden = true;
-        appShell.hidden = false;
-        loadState();
-        render();
-        return true;
-    } catch (error) {
-        activeUser = null;
-        appShell.hidden = true;
-        authScreen.hidden = false;
-        showAuthMessage('Não foi possível iniciar a sessão neste navegador.');
-        console.error('Falha ao iniciar a sessão local:', error);
-        return false;
-    }
-}
-
 function setAuthMode(mode) {
     const showRegister = mode === 'register';
     document.querySelector('#login-panel').hidden = showRegister;
     document.querySelector('#register-panel').hidden = !showRegister;
     authMessage.hidden = true;
 }
-
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function mapTechnician(row) {
+    return { id: row.id, name: row.nome || '', phone: row.telefone || '', email: row.email || '', team: row.equipe === 'outsourced' ? 'outsourced' : 'internal' };
+}
+function mapService(row, materials) {
+    return {
+        id: row.id, code: row.numero || '', createdAt: row.created_at || new Date().toISOString(),
+        client: row.cliente_nome || '', type: row.descricao || '', technicianId: row.tecnico_id || '',
+        date: row.data_abertura || '', status: STATUS_CLASS[row.status] ? row.status : 'Pendente',
+        address: row.endereco || '', materials: materials.filter(item => item.ordem_servico_id === row.id).map(item => ({ name: item.descricao || '', quantity: Number(item.quantidade || 0), unit: item.unidade || '' }))
+    };
+}
+async function loadState() {
+    const [techResult, serviceResult, materialResult] = await Promise.all([
+        supabaseClient.from('tecnicos').select('*').order('created_at', { ascending: true }),
+        supabaseClient.from('ordens_servico').select('*').order('created_at', { ascending: false }),
+        supabaseClient.from('materiais_os').select('*')
+    ]);
+    const error = techResult.error || serviceResult.error || materialResult.error;
+    if (error) throw error;
+    state = {
+        technicians: (techResult.data || []).map(mapTechnician),
+        services: (serviceResult.data || []).map(row => mapService(row, materialResult.data || []))
+    };
+}
+async function syncState(previous, next) {
+    const oldTech = new Map(previous.technicians.map(x => [x.id, x]));
+    const newTech = new Map(next.technicians.map(x => [x.id, x]));
+    for (const item of next.technicians) {
+        if (same(oldTech.get(item.id), item)) continue;
+        const { error } = await supabaseClient.from('tecnicos').upsert({
+            id: item.id, nome: item.name, telefone: item.phone || null, email: item.email || null,
+            equipe: item.team || 'internal', ativo: true
+        }, { onConflict: 'id' });
+        if (error) throw error;
+    }
+    for (const item of previous.technicians) {
+        if (!newTech.has(item.id)) {
+            const { error } = await supabaseClient.from('tecnicos').delete().eq('id', item.id);
+            if (error) throw error;
+        }
+    }
+    const oldServices = new Map(previous.services.map(x => [x.id, x]));
+    const newServices = new Map(next.services.map(x => [x.id, x]));
+    for (const item of next.services) {
+        const old = oldServices.get(item.id);
+        const serviceChanged = !old || !same({ ...old, materials: [] }, { ...item, materials: [] });
+        if (serviceChanged) {
+            const { error } = await supabaseClient.from('ordens_servico').upsert({
+                id: item.id, numero: item.code, cliente_nome: item.client, descricao: item.type || '',
+                tecnico_id: item.technicianId || null, data_abertura: item.date || null,
+                status: item.status || 'Pendente', endereco: item.address || '',
+                created_by: activeUser.id, created_at: item.createdAt || new Date().toISOString()
+            }, { onConflict: 'id' });
+            if (error) throw error;
+        }
+        if (!old || !same(old.materials || [], item.materials || [])) {
+            const { error: deleteError } = await supabaseClient.from('materiais_os').delete().eq('ordem_servico_id', item.id);
+            if (deleteError) throw deleteError;
+            if ((item.materials || []).length) {
+                const rows = item.materials.map(material => ({
+                    ordem_servico_id: item.id, descricao: material.name,
+                    quantidade: Number(material.quantity || 0), unidade: material.unit || ''
+                }));
+                const { error: insertError } = await supabaseClient.from('materiais_os').insert(rows);
+                if (insertError) throw insertError;
+            }
+        }
+    }
+    for (const item of previous.services) {
+        if (!newServices.has(item.id)) {
+            const { error } = await supabaseClient.from('ordens_servico').delete().eq('id', item.id);
+            if (error) throw error;
+        }
+    }
+}
+function persist(nextState) {
+    const previous = state;
+    state = nextState;
+    syncQueue = syncQueue.then(() => syncState(previous, nextState)).catch(error => {
+        console.error('Falha ao sincronizar com o Supabase:', error);
+        showToast(`Não foi possível sincronizar com o banco: ${error.message || 'verifique sua conexão e as permissões.'}`);
+    });
+    return true;
+}
+async function startSession(user) {
+    try {
+        const { data: profile, error: profileError } = await supabaseClient.from('perfis')
+            .upsert({ id: user.id, nome: user.user_metadata?.name || user.email }, { onConflict: 'id' })
+            .select('nome').single();
+        if (profileError) throw profileError;
+        activeUser = { id: user.id, email: user.email, name: profile.nome || user.email };
+        updateUserDisplay(activeUser);
+        await loadState();
+        authScreen.hidden = true;
+        appShell.hidden = false;
+        render();
+        return true;
+    } catch (error) {
+        activeUser = null;
+        appShell.hidden = true;
+        authScreen.hidden = false;
+        showAuthMessage(`Não foi possível carregar o painel: ${error.message || 'verifique a configuração do Supabase.'}`);
+        console.error('Falha ao iniciar sessão:', error);
+        return false;
+    }
+}
 async function handleRegistration(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
-
     const data = new FormData(form);
     const password = String(data.get('password'));
-    if (password !== String(data.get('confirmPassword'))) {
-        showAuthMessage('As senhas não coincidem.');
-        return;
-    }
-
-    const users = readUsers();
-    if (!users) return;
-    const email = String(data.get('email')).trim().toLocaleLowerCase('pt-BR');
-    if (users.some(user => user.email === email)) {
-        showAuthMessage('Já existe uma conta cadastrada com este e-mail neste navegador.');
-        return;
-    }
-
-    try {
-        const salt = window.crypto.getRandomValues(new Uint8Array(16));
-        const user = {
-            id: newId(),
-            name: String(data.get('name')).trim(),
-            email,
-            salt: bytesToBase64(salt),
-            passwordHash: await hashPassword(password, salt)
-        };
-        const updatedUsers = [...users, user];
-        if (saveUsers(updatedUsers) && startSession(user, updatedUsers)) {
-            form.reset();
-        }
-    } catch (error) {
-        showAuthMessage('Não foi possível proteger a senha neste navegador. Verifique se o navegador oferece suporte a Web Crypto.');
-        console.error('Falha ao derivar o hash da senha:', error);
+    if (password !== String(data.get('confirmPassword'))) return showAuthMessage('As senhas não coincidem.');
+    const name = String(data.get('name')).trim();
+    const email = String(data.get('email')).trim().toLowerCase();
+    const { data: result, error } = await supabaseClient.auth.signUp({ email, password, options: { data: { name } } });
+    if (error) return showAuthMessage(error.message);
+    form.reset();
+    if (result.session) {
+        await startSession(result.user);
+    } else {
+        showAuthMessage('Cadastro recebido! Confira o e-mail para confirmar a conta e depois faça login.', true);
+        setAuthMode('login');
     }
 }
-
 async function handleLogin(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
-
-    const users = readUsers();
-    if (!users) return;
     const data = new FormData(form);
-    const email = String(data.get('email')).trim().toLocaleLowerCase('pt-BR');
-    const user = users.find(account => account.email === email);
-    if (!user) {
-        showAuthMessage('E-mail ou senha inválidos.');
-        return;
-    }
-
+    const { data: result, error } = await supabaseClient.auth.signInWithPassword({
+        email: String(data.get('email')).trim().toLowerCase(), password: String(data.get('password'))
+    });
+    if (error) return showAuthMessage(error.message);
+    await startSession(result.user);
+}
+async function initializeAuthentication() {
     try {
-        const salt = base64ToBytes(user.salt);
-        const passwordHash = await hashPassword(String(data.get('password')), salt);
-        if (passwordHash !== user.passwordHash) {
-            showAuthMessage('E-mail ou senha inválidos.');
-            return;
-        }
-        startSession(user, users);
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) throw error;
+        if (data.session) await startSession(data.session.user);
+        else { authScreen.hidden = false; appShell.hidden = true; }
+        supabaseClient.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT') {
+                activeUser = null; state = { technicians: [], services: [] };
+                appShell.hidden = true; authScreen.hidden = false;
+            }
+        });
     } catch (error) {
-        showAuthMessage('Não foi possível verificar a senha neste navegador.');
-        console.error('Falha ao validar a senha local:', error);
+        showAuthMessage(`Não foi possível conectar ao Supabase: ${error.message || 'verifique a URL e a chave pública.'}`);
+        authScreen.hidden = false; appShell.hidden = true;
+        console.error('Falha na autenticação:', error);
     }
 }
-
-// Restaura a sessão da aba atual; sem sessão válida, mantém a tela de login aberta.
-function initializeAuthentication() {
-    const users = readUsers();
-    if (!users) return;
-
-    try {
-        const savedSession = sessionStorage.getItem(SESSION_STORAGE_KEY);
-        if (savedSession) {
-            const session = JSON.parse(savedSession);
-            const user = users.find(account => account.id === session.userId);
-            if (user && startSession(user, users)) return;
-            sessionStorage.removeItem(SESSION_STORAGE_KEY);
-        }
-    } catch (error) {
-        showAuthMessage('A sessão salva não pôde ser restaurada. Entre novamente.');
-        console.error('Falha ao restaurar a sessão local:', error);
-    }
-    authScreen.hidden = false;
-    appShell.hidden = true;
-}
-
-function endSession() {
-    try {
-        sessionStorage.removeItem(SESSION_STORAGE_KEY);
-        activeUser = null;
-        state = { technicians: [], services: [] };
-        editingTechnicianId = null;
-        appShell.hidden = true;
-        authScreen.hidden = false;
-        document.querySelector('#login-form').reset();
-        setAuthMode('login');
-        showAuthMessage('Sessão encerrada.', true);
-    } catch (error) {
-        showToast('Não foi possível encerrar a sessão neste navegador.');
-        console.error('Falha ao encerrar a sessão local:', error);
-    }
+async function endSession() {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) return showToast(`Não foi possível encerrar a sessão: ${error.message}`);
+    activeUser = null; state = { technicians: [], services: [] };
+    editingTechnicianId = null;
+    appShell.hidden = true; authScreen.hidden = false;
+    document.querySelector('#login-form').reset();
+    setAuthMode('login');
+    showAuthMessage('Sessão encerrada.', true);
 }
 
 // Cria identificadores únicos para técnicos e serviços.
