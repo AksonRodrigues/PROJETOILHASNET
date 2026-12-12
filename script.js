@@ -38,6 +38,7 @@ let editingTechnicianId = null;
 let toastTimer;
 let syncQueue = Promise.resolve();
 let loginWelcomeText = 'SEJA BEM-VINDO';
+let realtimeChannel = null;
 const AUTH_VISIT_KEY = 'ilhasnet_auth_visit';
 
 function showAuthMessage(message, success) {
@@ -120,6 +121,75 @@ async function loadState() {
         services: (serviceResult.data || []).map(row => mapService(row, materialResult.data || []))
     };
 }
+
+function subscribeToRealtime() {
+    if (realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+    }
+
+    realtimeChannel = supabaseClient
+        .channel('ilhasnet-realtime')
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'tecnicos'
+            },
+            handleRealtimeChange
+        )
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'ordens_servico'
+            },
+            handleRealtimeChange
+        )
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'materiais_os'
+            },
+            handleRealtimeChange
+        )
+        .subscribe();
+}
+
+
+let realtimeRefreshTimer = null;
+
+function handleRealtimeChange() {
+    if (!activeUser) return;
+
+    clearTimeout(realtimeRefreshTimer);
+
+    realtimeRefreshTimer = setTimeout(async () => {
+        try {
+            await syncQueue;
+            await loadState();
+            render();
+        } catch (error) {
+            console.error('Erro ao atualizar dados em tempo real:', error);
+        }
+    }, 300);
+}
+
+function stopRealtimeSubscription() {
+    if (realtimeRefreshTimer) {
+        clearTimeout(realtimeRefreshTimer);
+        realtimeRefreshTimer = null;
+    }
+
+    if (realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+    }
+}
+
 async function syncState(previous, next) {
     const oldTech = new Map(previous.technicians.map(x => [x.id, x]));
     const newTech = new Map(next.technicians.map(x => [x.id, x]));
@@ -194,10 +264,12 @@ async function startSession(user) {
         authScreen.hidden = true;
         appShell.hidden = false;
         render();
+        subscribeToRealtime();
         const initialView = window.location.hash.slice(1);
         if (VIEW_INFO[initialView]) setView(initialView);
         return true;
     } catch (error) {
+        stopRealtimeSubscription();
         activeUser = null;
         appShell.hidden = true;
         authScreen.hidden = false;
@@ -281,6 +353,7 @@ async function initializeAuthentication() {
 
         supabaseClient.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT') {
+                stopRealtimeSubscription();
                 activeUser = null;
                 state = { technicians: [], services: [] };
 
@@ -316,6 +389,7 @@ async function endSession() {
     try {
         const { error } = await supabaseClient.auth.signOut();
         if (error) return showToast(`Não foi possível encerrar a sessão: ${error.message}`);
+        stopRealtimeSubscription();
         activeUser = null; state = { technicians: [], services: [] };
         editingTechnicianId = null;
         editingServiceId = null;
