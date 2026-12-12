@@ -249,30 +249,67 @@ async function handleLogin(event) {
         setButtonBusy(submitButton, false);
     }
 }
+
 async function initializeAuthentication() {
     try {
+        // Mantém as duas telas ocultas durante a verificação
+        authScreen.hidden = true;
+        appShell.hidden = true;
+
         initializeLoginWelcome();
-        if (!supabaseClient) throw new Error('O serviço de autenticação não foi carregado. Verifique sua conexão.');
+
+        // Garante que continuem ocultas após a inicialização
+        authScreen.hidden = true;
+        appShell.hidden = true;
+
+        if (!supabaseClient) {
+            throw new Error(
+                'O serviço de autenticação não foi carregado. Verifique sua conexão.'
+            );
+        }
+
         const { data, error } = await supabaseClient.auth.getSession();
+
         if (error) throw error;
-        if (data.session) await startSession(data.session.user);
-        else { authScreen.hidden = false; appShell.hidden = true; }
+
+        if (data.session) {
+            await startSession(data.session.user);
+        } else {
+            authScreen.hidden = false;
+            appShell.hidden = true;
+        }
+
         supabaseClient.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT') {
-                activeUser = null; state = { technicians: [], services: [] };
-                appShell.hidden = true; authScreen.hidden = false;
-                if (serviceDialog.open) serviceDialog.close();
+                activeUser = null;
+                state = { technicians: [], services: [] };
+
+                appShell.hidden = true;
+                authScreen.hidden = false;
+
+                if (serviceDialog.open) {
+                    serviceDialog.close();
+                }
+
                 editingServiceId = null;
                 editingTechnicianId = null;
+
                 setAuthMode('login');
             }
         });
+
     } catch (error) {
-        showAuthMessage(`Não foi possível conectar ao Supabase: ${error.message || 'verifique a URL e a chave pública.'}`);
-        authScreen.hidden = false; appShell.hidden = true;
+        showAuthMessage(
+            `Não foi possível conectar ao Supabase: ${error.message || 'verifique a URL e a chave pública.'}`
+        );
+
+        authScreen.hidden = false;
+        appShell.hidden = true;
+
         console.error('Falha na autenticação:', error);
     }
 }
+
 async function endSession() {
     const button = document.querySelector('#logout-button');
     setButtonBusy(button, true, 'Saindo...');
