@@ -159,18 +159,30 @@ function subscribeToRealtime() {
         )
         .subscribe((status, error) => {
             if (status === 'SUBSCRIBED') {
+                stopRealtimeFallback();
                 console.info('Atualização em tempo real conectada.');
+                refreshSharedData();
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
                 console.warn('Atualização em tempo real indisponível; usando atualização periódica.', error);
-                refreshSharedData();
+                startRealtimeFallback();
             }
         });
+}
 
+function startRealtimeFallback() {
     if (!realtimePollTimer) {
         realtimePollTimer = window.setInterval(refreshSharedData, 5000);
     }
+
+    refreshSharedData();
 }
 
+function stopRealtimeFallback() {
+    if (realtimePollTimer) {
+        window.clearInterval(realtimePollTimer);
+        realtimePollTimer = null;
+    }
+}
 
 let realtimeRefreshTimer = null;
 
@@ -202,10 +214,7 @@ function stopRealtimeSubscription() {
         realtimeRefreshTimer = null;
     }
 
-    if (realtimePollTimer) {
-        window.clearInterval(realtimePollTimer);
-        realtimePollTimer = null;
-    }
+    stopRealtimeFallback();
 
     if (realtimeChannel) {
         supabaseClient.removeChannel(realtimeChannel);
