@@ -14,7 +14,6 @@ const supabaseClient = supabaseApi?.createClient(
         }
     }
 );
-
 const STATUS_CLASS = {
     'Concluído': 'status-concluido',
     'Em andamento': 'status-andamento',
