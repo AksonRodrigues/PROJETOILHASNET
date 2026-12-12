@@ -2,8 +2,8 @@ ILHASNET — VERSÃO CONECTADA AO SUPABASE
 
 1. No Supabase, abra SQL Editor > New query.
 2. Abra o arquivo SUPABASE_COMPLEMENTO.sql, copie todo o conteúdo, cole no editor e clique em Run.
-   O complemento ativa o Realtime das tabelas tecnicos, ordens_servico e materiais_os.
-3. Confirme em Table Editor que tecnicos tem as colunas email e equipe e materiais_os tem unidade.
+   O complemento configura os catálogos compartilhados e ativa o Realtime para as tabelas operacionais e os catálogos.
+3. Confirme em Table Editor que tecnicos tem as colunas email e equipe, materiais_os tem unidade, e que existem as tabelas tipos_servico e catalogo_materiais.
 4. No Supabase, abra Authentication > Sign In / Providers > Email e confirme que o provedor Email está habilitado.
 5. Em Authentication > URL Configuration, configure a URL do site publicado como Site URL. Durante testes, também pode adicionar a URL local/de prévia em Redirect URLs, se necessário.
 6. Publique a pasta deste projeto no Netlify. O arquivo index.html deve ficar na raiz publicada.

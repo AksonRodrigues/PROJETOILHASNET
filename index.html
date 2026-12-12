@@ -372,7 +372,18 @@
             </div>
             <div class="form-grid">
                 <label class="field-wide">Cliente<input name="client" type="text" placeholder="Nome do cliente" required maxlength="100"></label>
-                <label>Tipo de serviço<input name="type" type="text" placeholder="Ex.: Instalação de fibra" required maxlength="100"></label>
+                <label>Tipo de serviço
+                    <input
+                        name="type"
+                        type="text"
+                        list="service-type-options"
+                        placeholder="Ex.: Instalação de fibra"
+                        required
+                        maxlength="100"
+                        autocomplete="off"
+                    >
+                    <datalist id="service-type-options"></datalist>
+                </label>
                 <label>Técnico responsável<select name="technicianId" id="service-technician" required></select></label>
                 <label>Data do atendimento<input name="date" type="date" required></label>
                 <label>Status<select name="status"><option>Concluído</option><option>Em andamento</option><option>Pendente</option></select></label>
@@ -381,6 +392,7 @@
             <div class="materials-editor">
                 <div class="materials-title"><div><h3>Materiais utilizados</h3><p>Informe o que foi consumido neste atendimento</p></div><button class="text-button" id="add-material" type="button">＋ Adicionar item</button></div>
                 <!-- O JavaScript cria aqui os campos de cada material adicionado. -->
+                <datalist id="material-catalog-options"></datalist>
                 <div id="material-rows"></div>
             </div>
             <div class="dialog-actions"><button class="button button-secondary" type="button" data-close-dialog>Cancelar</button><button class="button button-primary" id="service-submit-button" type="submit">Salvar serviço</button></div>

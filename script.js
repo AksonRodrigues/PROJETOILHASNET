@@ -31,7 +31,12 @@ const serviceDialog = document.querySelector('#service-dialog');
 const authScreen = document.querySelector('#auth-screen');
 const appShell = document.querySelector('#app-shell');
 const authMessage = document.querySelector('#auth-message');
-let state = { technicians: [], services: [] };
+let state = {
+    technicians: [],
+    services: [],
+    serviceTypes: [],
+    materialCatalog: []
+};
 let activeUser = null;
 let editingServiceId = null;
 let editingTechnicianId = null;
@@ -109,18 +114,129 @@ function mapService(row, materials) {
         address: row.endereco || '', materials: materials.filter(item => item.ordem_servico_id === row.id).map(item => ({ name: item.descricao || '', quantity: Number(item.quantidade || 0), unit: item.unidade || '' }))
     };
 }
+
+async function loadCatalogs() {
+    const [typesResult, materialsResult] = await Promise.all([
+        supabaseClient
+            .from('tipos_servico')
+            .select('*')
+            .order('nome', { ascending: true }),
+
+        supabaseClient
+            .from('catalogo_materiais')
+            .select('*')
+            .order('nome', { ascending: true })
+    ]);
+
+    if (typesResult.error) throw typesResult.error;
+    if (materialsResult.error) throw materialsResult.error;
+
+    state.serviceTypes = typesResult.data || [];
+    state.materialCatalog = materialsResult.data || [];
+
+    renderCatalogSuggestions();
+}
+
+async function ensureCatalogEntries(serviceType, materials) {
+    if (!activeUser?.id) {
+        throw new Error('Usuário não autenticado.');
+    }
+
+    const normalize = value => value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+
+    const newTypes = [serviceType].filter(name =>
+        name && !state.serviceTypes.some(item =>
+            normalize(item.nome) === normalize(name)
+        )
+    );
+
+    const uniqueMaterials = [...new Set(
+        materials.map(item => item.name.trim())
+    )];
+
+    const newMaterials = uniqueMaterials.filter(name =>
+        name && !state.materialCatalog.some(item =>
+            normalize(item.nome) === normalize(name)
+        )
+    );
+
+    const newItems = [
+        ...newTypes.map(nome => `Tipo de serviço: ${nome}`),
+        ...newMaterials.map(nome => `Material: ${nome}`)
+    ];
+
+    if (!newItems.length) return true;
+
+    const confirmed = window.confirm(
+        `Os seguintes itens ainda não estão no catálogo:\n\n${newItems.join('\n')}\n\nDeseja cadastrá-los?`
+    );
+
+    if (!confirmed) return false;
+
+    for (const nome of newTypes) {
+        const { error } = await supabaseClient
+            .from('tipos_servico')
+            .insert({
+                nome,
+                created_by: activeUser.id
+            });
+
+        if (error && error.code !== '23505') throw error;
+    }
+
+    for (const nome of newMaterials) {
+        const { error } = await supabaseClient
+            .from('catalogo_materiais')
+            .insert({
+                nome,
+                created_by: activeUser.id
+            });
+
+        if (error && error.code !== '23505') throw error;
+    }
+
+    await loadCatalogs();
+
+    return true;
+}
+
+function renderCatalogSuggestions() {
+    const serviceTypeList = document.querySelector('#service-type-options');
+    const materialList = document.querySelector('#material-catalog-options');
+
+    if (serviceTypeList) {
+        serviceTypeList.innerHTML = state.serviceTypes
+            .map(item => `<option value="${escapeHtml(item.nome)}"></option>`)
+            .join('');
+    }
+
+    if (materialList) {
+        materialList.innerHTML = state.materialCatalog
+            .map(item => `<option value="${escapeHtml(item.nome)}"></option>`)
+            .join('');
+    }
+}
+
 async function loadState() {
     const [techResult, serviceResult, materialResult] = await Promise.all([
         supabaseClient.from('tecnicos').select('*').order('created_at', { ascending: true }),
         supabaseClient.from('ordens_servico').select('*').order('created_at', { ascending: false }),
         supabaseClient.from('materiais_os').select('*')
     ]);
+
     const error = techResult.error || serviceResult.error || materialResult.error;
     if (error) throw error;
-    state = {
-        technicians: (techResult.data || []).map(mapTechnician),
-        services: (serviceResult.data || []).map(row => mapService(row, materialResult.data || []))
-    };
+
+    state.technicians = (techResult.data || []).map(mapTechnician);
+    state.services = (serviceResult.data || []).map(row =>
+        mapService(row, materialResult.data || [])
+    );
+
+    await loadCatalogs();
 }
 
 function subscribeToRealtime() {
@@ -154,6 +270,24 @@ function subscribeToRealtime() {
                 event: '*',
                 schema: 'public',
                 table: 'materiais_os'
+            },
+            handleRealtimeChange
+        )
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'tipos_servico'
+            },
+            handleRealtimeChange
+        )
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'catalogo_materiais'
             },
             handleRealtimeChange
         )
@@ -387,7 +521,12 @@ async function initializeAuthentication() {
             if (event === 'SIGNED_OUT') {
                 stopRealtimeSubscription();
                 activeUser = null;
-                state = { technicians: [], services: [] };
+                state = {
+                    technicians: [],
+                    services: [],
+                    serviceTypes: [],
+                    materialCatalog: []
+                };
 
                 appShell.hidden = true;
                 authScreen.hidden = false;
@@ -422,7 +561,13 @@ async function endSession() {
         const { error } = await supabaseClient.auth.signOut();
         if (error) return showToast(`Não foi possível encerrar a sessão: ${error.message}`);
         stopRealtimeSubscription();
-        activeUser = null; state = { technicians: [], services: [] };
+        activeUser = null;
+        state = {
+            technicians: [],
+            services: [],
+            serviceTypes: [],
+            materialCatalog: []
+        };
         editingTechnicianId = null;
         editingServiceId = null;
         if (serviceDialog.open) serviceDialog.close();
@@ -878,7 +1023,7 @@ function addMaterialRow() {
     const row = document.createElement('div');
     row.className = 'material-row';
     row.innerHTML = `
-        <input name="materialName" type="text" placeholder="Material" aria-label="Nome do material" maxlength="80">
+        <input name="materialName" type="text" list="material-catalog-options" placeholder="Material" aria-label="Nome do material" maxlength="80" autocomplete="off">
         <input name="materialQuantity" type="number" placeholder="Qtd." aria-label="Quantidade" min="0.01" step="0.01">
         <select name="materialUnit" aria-label="Unidade">
             <option value="un">Unidade</option><option value="m">Metro</option><option value="m²">m²</option>
@@ -964,7 +1109,7 @@ function setView(view) {
 }
 
 // Valida o formulário e cria um novo serviço ou atualiza o que está em edição.
-function handleServiceSubmit(event) {
+async function handleServiceSubmit(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
@@ -978,6 +1123,11 @@ function handleServiceSubmit(event) {
     const status = String(data.get('status'));
     if (!STATUS_CLASS[status]) {
         showToast('Selecione um status válido.');
+        return;
+    }
+    const serviceType = String(data.get('type') || '').trim();
+    if (!serviceType) {
+        showToast('Informe o tipo de serviço.');
         return;
     }
 
@@ -999,6 +1149,22 @@ function handleServiceSubmit(event) {
         });
     }
 
+    try {
+        const catalogReady = await ensureCatalogEntries(
+            serviceType,
+            materials
+        );
+
+        if (!catalogReady) {
+            showToast('Cadastro cancelado. A ordem de serviço não foi salva.');
+            return;
+        }
+    } catch (error) {
+        console.error('Erro ao atualizar catálogo:', error);
+        showToast(`Não foi possível atualizar o catálogo: ${error.message || 'tente novamente.'}`);
+        return;
+    }
+
     const existingService = editingServiceId
         ? state.services.find(item => item.id === editingServiceId)
         : null;
@@ -1011,7 +1177,7 @@ function handleServiceSubmit(event) {
         code: existingService ? getServiceCode(existingService) : nextServiceCode(),
         createdAt: existingService ? existingService.createdAt : new Date().toISOString(),
         client: String(data.get('client')).trim(),
-        type: String(data.get('type')).trim(),
+        type: serviceType,
         technicianId: String(data.get('technicianId')),
         date: String(data.get('date')),
         status: String(data.get('status')),
