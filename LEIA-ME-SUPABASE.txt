@@ -1,0 +1,21 @@
+ILHASNET — VERSÃO CONECTADA AO SUPABASE
+
+1. No Supabase, abra SQL Editor > New query.
+2. Abra o arquivo SUPABASE_COMPLEMENTO.sql, copie todo o conteúdo, cole no editor e clique em Run.
+3. Confirme em Table Editor que tecnicos tem as colunas email e equipe e materiais_os tem unidade.
+4. No Supabase, abra Authentication > Sign In / Providers > Email e confirme que o provedor Email está habilitado.
+5. Em Authentication > URL Configuration, configure a URL do site publicado como Site URL. Durante testes, também pode adicionar a URL local/de prévia em Redirect URLs, se necessário.
+6. Publique a pasta deste projeto no Netlify. O arquivo index.html deve ficar na raiz publicada.
+7. Abra o site, crie as contas da equipe e entre com cada uma. Se a confirmação por e-mail estiver habilitada, cada usuário deverá confirmar o endereço antes do primeiro login.
+
+IMPORTANTE SOBRE ACESSO:
+- O sistema compartilha técnicos, ordens e materiais entre todos os usuários autenticados.
+- As políticas atuais permitem que qualquer conta autenticada acesse os dados operacionais. Portanto, não divulgue o endereço do site publicamente.
+- Depois de criar as contas necessárias, desative novos cadastros públicos em Authentication > Settings (ou use convites/contas administradas). Faça isso somente depois de testar todos os acessos.
+- A chave incluída no JavaScript é a chave publicável do Supabase, própria para uso no navegador. Nunca coloque a chave secreta/secret key ou service_role no site.
+- O plano gratuito tem limites e pode sofrer pausas/alterações conforme as regras do Supabase e Netlify.
+
+ARQUIVOS:
+- index.html: estrutura da página.
+- script.js: lógica e integração com Supabase.
+- style.css e imagens/: aparência e identidade visual originais.

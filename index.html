@@ -4,13 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#122b3a">
+    <meta name="description" content="IlhasNet - gestão operacional de equipes, serviços e materiais de campo.">
     <title>IlhasNet | Gestão de campo</title>
     <!-- Carrega a aparência da página e o JavaScript após a leitura do HTML (defer). -->
     <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="script.js" defer></script>
 </head>
 <body>
-    <!-- Acesso local de demonstração; o painel fica oculto até a autenticação no navegador. -->
+    <noscript>
+        <div style="position:fixed; inset:0; z-index:9999; display:grid; place-items:center; padding:24px; background:#102d43; color:#fff; text-align:center;">
+            Este sistema precisa do JavaScript habilitado para funcionar.
+        </div>
+    </noscript>
+    <!-- Acesso autenticado pelo Supabase; os dados são compartilhados pela equipe. -->
     <main class="auth-screen" id="auth-screen">
         <div class="auth-wrap">
             <div class="auth-brand">
@@ -19,14 +26,14 @@
             <section class="auth-card">
                 <div class="auth-message" id="auth-message" role="status" aria-live="polite" hidden></div>
                 <aside class="auth-notice">
-                    <strong>Modo demonstração</strong>
-                    <p>As contas e os dados ficam somente neste navegador. Este acesso não substitui autenticação por servidor; não use senhas reais ou reutilizadas.</p>
+                    <strong>Sistema online</strong>
+                    <p>Acesse com sua conta autorizada. Técnicos, ordens de serviço e materiais são compartilhados entre os usuários da equipe.</p>
                 </aside>
 
                 <section class="auth-panel" id="login-panel">
-                    <p class="eyebrow">BEM-VINDO DE VOLTA</p>
+                    <p class="eyebrow" id="login-eyebrow">SEJA BEM-VINDO</p>
                     <h1>Acessar o painel</h1>
-                    <p class="auth-subtitle">Entre com seu e-mail e sua senha cadastrados neste navegador.</p>
+                    <p class="auth-subtitle">Entre com seu e-mail e sua senha cadastrados no sistema.</p>
                     <form id="login-form" class="auth-form">
                         <label>E-mail
                             <input name="email" type="email" autocomplete="username" required maxlength="120" placeholder="voce@exemplo.com">
@@ -42,7 +49,7 @@
                 <section class="auth-panel" id="register-panel" hidden>
                     <p class="eyebrow">NOVO ACESSO</p>
                     <h1>Criar conta</h1>
-                    <p class="auth-subtitle">Cadastre um usuário para acessar o painel neste navegador.</p>
+                    <p class="auth-subtitle">Crie sua conta para acessar o painel compartilhado da equipe.</p>
                     <form id="register-form" class="auth-form">
                         <label>Nome
                             <input name="name" type="text" autocomplete="name" required maxlength="80" placeholder="Seu nome">
@@ -68,17 +75,17 @@
     <div class="app-shell" id="app-shell" hidden>
         <aside class="sidebar">
             <!-- Identidade visual e navegação entre as telas do painel. -->
-            <a class="brand" href="#" aria-label="IlhasNet, início">
+            <a class="brand" href="#" id="brand-link" aria-label="IlhasNet, início">
                 <img class="brand-logo" src="imagens/logoilhasnet.png" alt="IlhasNet — diminuindo a distância entre as pessoas">
             </a>
 
             <p class="nav-caption">MENU PRINCIPAL</p>
             <nav class="main-nav" aria-label="Menu principal">
                 <!-- data-view informa ao JavaScript qual seção deve ser exibida. -->
-                <button class="nav-link active" type="button" data-view="dashboard"><span aria-hidden="true">◫</span> Visão geral</button>
-                <button class="nav-link" type="button" data-view="services"><span aria-hidden="true">⌁</span> Serviços</button>
-                <button class="nav-link" type="button" data-view="technicians"><span aria-hidden="true">♙</span> Técnicos</button>
-                <button class="nav-link" type="button" data-view="materials"><span aria-hidden="true">▤</span> Materiais</button>
+                <button class="nav-link active" type="button" data-view="dashboard" aria-controls="view-dashboard" aria-current="page"><span aria-hidden="true">◫</span> Visão geral</button>
+                <button class="nav-link" type="button" data-view="services" aria-controls="view-services"><span aria-hidden="true">🔧</span> Serviços</button>
+                <button class="nav-link" type="button" data-view="technicians" aria-controls="view-technicians"><span aria-hidden="true">♙</span> Técnicos</button>
+                <button class="nav-link" type="button" data-view="materials" aria-controls="view-materials"><span aria-hidden="true">▤</span> Materiais</button>
             </nav>
 
             <div class="sidebar-bottom">
@@ -110,7 +117,6 @@
                         <h1 id="page-title">Visão geral</h1>
                         <p class="page-subtitle" id="page-subtitle">Acompanhe a produtividade e as atividades da equipe.</p>
                     </div>
-                    <button class="button button-primary" type="button" data-open-service><span aria-hidden="true">＋</span> Novo serviço</button>
                 </div>
 
                 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -119,7 +125,7 @@
                 <section class="view-panel active" id="view-dashboard" aria-labelledby="page-title">
                     <div class="stats-grid">
                         <article class="stat-card">
-                            <div class="stat-top"><span class="stat-icon icon-blue">⌁</span><span class="stat-label">Serviços registrados</span></div>
+                            <div class="stat-top"><span class="stat-icon icon-blue">🔧</span><span class="stat-label">Serviços registrados</span></div>
                             <strong class="stat-value" id="stat-services">0</strong>
                             <span class="stat-note">Total de atendimentos cadastrados</span>
                         </article>
@@ -152,7 +158,7 @@
                                     <tbody id="recent-services"></tbody>
                                 </table>
                             </div>
-                            <div class="empty-state" id="recent-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço por aqui</strong><p>Cadastre o primeiro atendimento para começar.</p></div>
+                            <div class="empty-state" id="recent-empty"><span class="empty-icon">🔧</span><strong>Nenhum serviço por aqui</strong><p>Cadastre o primeiro atendimento para começar.</p></div>
                         </section>
 
                         <section class="panel quick-panel">
@@ -179,10 +185,10 @@
                                         <span class="filter-chevron" aria-hidden="true">⌄</span>
                                     </summary>
                                     <div class="materials-filter-popover report-filter-popover" id="report-filter-panel">
-                                        <div class="mini-filter-heading"><strong>Filtrar relatório</strong><small>Escolha o técnico e o período</small></div>
+                                        <div class="mini-filter-heading"><strong>Filtrar relatório</strong><small>Escolha a equipe, o técnico e o período</small></div>
                                         <div class="report-controls">
-                                            <label>Técnico
-                                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por técnico">
+                                            <label>Equipe / técnico
+                                                <select class="select-control" id="report-technician-filter" aria-label="Filtrar relatório por equipe ou técnico">
                                                     <option value="">Todos os técnicos</option>
                                                 </select>
                                             </label>
@@ -244,7 +250,7 @@
                                     <tbody id="report-service-queue"></tbody>
                                 </table>
                             </div>
-                            <div class="empty-state" id="report-queue-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço no período</strong><p>Altere o mês ou o técnico para consultar outros serviços.</p></div>
+                            <div class="empty-state" id="report-queue-empty"><span class="empty-icon">🔧</span><strong>Nenhum serviço no período</strong><p>Altere o mês ou o técnico para consultar outros serviços.</p></div>
                         </section>
                     </section>
 
@@ -261,6 +267,9 @@
                                 <option value="Em andamento">Em andamento</option>
                                 <option value="Pendente">Pendente</option>
                             </select>
+                            <select class="select-control" id="service-technician-filter" aria-label="Filtrar por equipe ou técnico">
+                                <option value="">Todos os técnicos</option>
+                            </select>
                         </div>
                         <div class="table-wrap">
                             <table>
@@ -268,7 +277,7 @@
                                 <tbody id="services-table"></tbody>
                             </table>
                         </div>
-                        <div class="empty-state" id="services-empty"><span class="empty-icon">⌁</span><strong>Nenhum serviço encontrado</strong><p>Registre um atendimento para preencher esta lista.</p></div>
+                        <div class="empty-state" id="services-empty"><span class="empty-icon">🔧</span><strong>Nenhum serviço encontrado</strong><p>Registre um atendimento para preencher esta lista.</p></div>
                     </section>
                 </section>
 
@@ -281,7 +290,16 @@
                                 <label>Nome completo<input name="name" type="text" placeholder="Ex.: Marcos Silva" required maxlength="80"></label>
                                 <label>Telefone<input name="phone" type="tel" placeholder="(00) 00000-0000" maxlength="24"></label>
                                 <label>E-mail<input name="email" type="email" placeholder="tecnico@ilhasnet.com.br" maxlength="120"></label>
-                                <button class="button button-primary" type="submit">Cadastrar técnico</button>
+                                <label>Equipe
+                                    <select name="team" required>
+                                        <option value="internal">Equipe interna</option>
+                                        <option value="outsourced">Equipe terceirizada</option>
+                                    </select>
+                                </label>
+                                <div class="technician-form-actions">
+                                    <button class="button button-primary" id="technician-submit-button" type="submit">Cadastrar técnico</button>
+                                    <button class="button button-secondary" id="technician-cancel-edit" type="button" hidden>Cancelar edição</button>
+                                </div>
                             </form>
                         </section>
                         <section class="panel list-panel">
@@ -306,11 +324,11 @@
                                         <span class="filter-chevron" aria-hidden="true">⌄</span>
                                     </summary>
                                     <div class="materials-filter-popover" id="materials-filter-panel">
-                                        <div class="mini-filter-heading"><strong>Filtrar consumo</strong><small>Escolha o mês e o técnico</small></div>
+                                        <div class="mini-filter-heading"><strong>Filtrar consumo</strong><small>Escolha o mês, a equipe e o técnico</small></div>
                                         <label for="materials-month-filter">Mês
                                             <input class="select-control" id="materials-month-filter" type="month">
                                         </label>
-                                        <label for="materials-technician-filter">Técnico
+                                        <label for="materials-technician-filter">Equipe / técnico
                                             <select class="select-control" id="materials-technician-filter">
                                                 <option value="">Todos os técnicos</option>
                                             </select>

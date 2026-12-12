@@ -1,38 +1,51 @@
-// As contas e a sessão são locais; cada usuário tem seus próprios dados do painel.
-const STORAGE_KEY = 'ilhasnet-field-management-v1';
-const ACCOUNTS_STORAGE_KEY = 'ilhasnet-local-users-v1';
-const SESSION_STORAGE_KEY = 'ilhasnet-local-session-v1';
-const PASSWORD_ITERATIONS = 120000;
+// IlhasNet: autenticação e dados compartilhados pelo Supabase.
+const SUPABASE_URL = 'https://ypcorwbbpunezetrqvfw.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_X9u9X4ZhBSU1mGa7Y8yMEw_ivp0l8s4';
+const supabaseApi = window.supabase;
+const supabaseClient = supabaseApi?.createClient(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY,
+    {
+        auth: {
+            storage: window.sessionStorage,
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
+        }
+    }
+);
+
 const STATUS_CLASS = {
     'Concluído': 'status-concluido',
     'Em andamento': 'status-andamento',
     'Pendente': 'status-pendente'
 };
+const TEAM_LABELS = { internal: 'Equipe interna', outsourced: 'Equipe terceirizada' };
 const VIEW_INFO = {
     dashboard: ['Visão geral', 'Acompanhe a produtividade e as atividades da equipe.'],
     services: ['Serviços', 'Consulte e gerencie os atendimentos da operação.'],
     technicians: ['Técnicos', 'Organize os profissionais da sua equipe de campo.'],
     materials: ['Materiais', 'Acompanhe o consumo registrado nos atendimentos.']
 };
-
 const toast = document.querySelector('#toast');
 const serviceDialog = document.querySelector('#service-dialog');
 const authScreen = document.querySelector('#auth-screen');
 const appShell = document.querySelector('#app-shell');
 const authMessage = document.querySelector('#auth-message');
-// state mantém os dados em memória enquanto a página está aberta.
 let state = { technicians: [], services: [] };
 let activeUser = null;
 let editingServiceId = null;
+let editingTechnicianId = null;
 let toastTimer;
+let syncQueue = Promise.resolve();
+let loginWelcomeText = 'SEJA BEM-VINDO';
+const AUTH_VISIT_KEY = 'ilhasnet_auth_visit';
 
 function showAuthMessage(message, success) {
     authMessage.textContent = message;
     authMessage.classList.toggle('success', Boolean(success));
     authMessage.hidden = false;
 }
-
-// Mostra mensagens para confirmar ações ou avisar sobre erros; depois as oculta.
 function showToast(message, success) {
     toast.textContent = message;
     toast.classList.toggle('success', Boolean(success));
@@ -40,117 +53,24 @@ function showToast(message, success) {
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { toast.hidden = true; }, 5000);
 }
-
-// Escapa caracteres especiais antes de inserir texto do usuário em HTML.
+function setButtonBusy(button, busy, busyText) {
+    if (!button) return;
+    if (busy) {
+        button.dataset.originalText = button.textContent;
+        button.textContent = busyText;
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+    } else {
+        button.textContent = button.dataset.originalText || button.textContent;
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+    }
+}
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[character]);
 }
-
-// Lê os usuários cadastrados e informa se o armazenamento local estiver inválido.
-function readUsers() {
-    try {
-        const saved = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
-        if (!saved) return [];
-        const users = JSON.parse(saved);
-        if (!Array.isArray(users) || users.some(user => (
-            !user || typeof user.id !== 'string' || typeof user.email !== 'string'
-            || typeof user.salt !== 'string' || typeof user.passwordHash !== 'string'
-        ))) {
-            throw new Error('Formato de contas inválido.');
-        }
-        return users;
-    } catch (error) {
-        showAuthMessage('Não foi possível ler as contas salvas neste navegador.');
-        console.error('Falha ao carregar as contas locais:', error);
-        return null;
-    }
-}
-
-function saveUsers(users) {
-    try {
-        localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(users));
-        return true;
-    } catch (error) {
-        showAuthMessage('Não foi possível salvar a conta neste navegador. Verifique as permissões e o espaço disponível.');
-        console.error('Falha ao salvar as contas locais:', error);
-        return false;
-    }
-}
-
-function bytesToBase64(bytes) {
-    return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
-}
-
-function base64ToBytes(value) {
-    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
-}
-
-// Deriva um hash com salt e PBKDF2; a senha original não é armazenada.
-async function hashPassword(password, salt) {
-    if (!window.crypto || !window.crypto.subtle) {
-        throw new Error('A API Web Crypto não está disponível.');
-    }
-    const key = await window.crypto.subtle.importKey(
-        'raw',
-        new TextEncoder().encode(password),
-        'PBKDF2',
-        false,
-        ['deriveBits']
-    );
-    const hash = await window.crypto.subtle.deriveBits({
-        name: 'PBKDF2',
-        salt,
-        iterations: PASSWORD_ITERATIONS,
-        hash: 'SHA-256'
-    }, key, 256);
-    return bytesToBase64(new Uint8Array(hash));
-}
-
-function getUserStorageKey(userId) {
-    return `${STORAGE_KEY}-${userId}`;
-}
-
-// Recupera os cadastros do localStorage, que mantém os dados neste navegador.
-function loadState() {
-    try {
-        const saved = localStorage.getItem(getUserStorageKey(activeUser.id));
-        if (!saved) return;
-        const parsed = JSON.parse(saved);
-        if (!parsed || !Array.isArray(parsed.technicians) || !Array.isArray(parsed.services)) {
-            throw new Error('Formato de dados inválido.');
-        }
-        state = {
-            ...parsed,
-            services: parsed.services.map((service, index) => ({
-                ...service,
-                code: service.code || `OS-${String(parsed.services.length - index).padStart(5, '0')}`
-            }))
-        };
-    } catch (error) {
-        showToast('Não foi possível carregar os dados salvos. Os dados existentes foram preservados e não serão apagados.');
-        console.error('Falha ao carregar os dados locais:', error);
-    }
-}
-
-// Salva uma cópia atualizada dos dados; só troca o estado se o salvamento funcionar.
-function persist(nextState) {
-    try {
-        localStorage.setItem(getUserStorageKey(activeUser.id), JSON.stringify(nextState));
-        state = nextState;
-        return true;
-    } catch (error) {
-        showToast('Não foi possível salvar no navegador. Verifique o espaço disponível e as permissões de armazenamento.');
-        console.error('Falha ao salvar os dados locais:', error);
-        return false;
-    }
-}
-
 function updateUserDisplay(user) {
     const name = user.name || user.email;
     const initials = String(name).trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase('pt-BR');
@@ -158,145 +78,218 @@ function updateUserDisplay(user) {
     document.querySelector('#user-avatar').textContent = initials;
     document.querySelector('#user-avatar').setAttribute('aria-label', `Usuário: ${name}`);
 }
-
-// Abre o painel após validar a conta e mantém os dados separados por usuário local.
-function startSession(user, users) {
+function setAuthMode(mode) {
+    const showRegister = mode === 'register';
+    document.querySelector('#login-panel').hidden = showRegister;
+    document.querySelector('#register-panel').hidden = !showRegister;
+    if (!showRegister) document.querySelector('#login-eyebrow').textContent = loginWelcomeText;
+    authMessage.hidden = true;
+}
+function initializeLoginWelcome() {
+    let hasVisitedBefore = false;
     try {
-        const userStorageKey = getUserStorageKey(user.id);
-        if (users[0] && users[0].id === user.id && localStorage.getItem(userStorageKey) === null) {
-            const legacyData = localStorage.getItem(STORAGE_KEY);
-            if (legacyData !== null) {
-                localStorage.setItem(userStorageKey, legacyData);
-                localStorage.removeItem(STORAGE_KEY);
+        hasVisitedBefore = window.localStorage.getItem(AUTH_VISIT_KEY) === '1';
+        window.localStorage.setItem(AUTH_VISIT_KEY, '1');
+    } catch (error) {
+        console.warn('Não foi possível salvar o estado de primeira visita:', error);
+    }
+    loginWelcomeText = hasVisitedBefore ? 'BEM-VINDO DE VOLTA' : 'SEJA BEM-VINDO';
+    document.querySelector('#login-eyebrow').textContent = loginWelcomeText;
+}
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function mapTechnician(row) {
+    return { id: row.id, name: row.nome || '', phone: row.telefone || '', email: row.email || '', team: row.equipe === 'outsourced' ? 'outsourced' : 'internal' };
+}
+function mapService(row, materials) {
+    return {
+        id: row.id, code: row.numero || '', createdAt: row.created_at || new Date().toISOString(),
+        client: row.cliente_nome || '', type: row.descricao || '', technicianId: row.tecnico_id || '',
+        date: row.data_abertura || '', status: STATUS_CLASS[row.status] ? row.status : 'Pendente',
+        address: row.endereco || '', materials: materials.filter(item => item.ordem_servico_id === row.id).map(item => ({ name: item.descricao || '', quantity: Number(item.quantidade || 0), unit: item.unidade || '' }))
+    };
+}
+async function loadState() {
+    const [techResult, serviceResult, materialResult] = await Promise.all([
+        supabaseClient.from('tecnicos').select('*').order('created_at', { ascending: true }),
+        supabaseClient.from('ordens_servico').select('*').order('created_at', { ascending: false }),
+        supabaseClient.from('materiais_os').select('*')
+    ]);
+    const error = techResult.error || serviceResult.error || materialResult.error;
+    if (error) throw error;
+    state = {
+        technicians: (techResult.data || []).map(mapTechnician),
+        services: (serviceResult.data || []).map(row => mapService(row, materialResult.data || []))
+    };
+}
+async function syncState(previous, next) {
+    const oldTech = new Map(previous.technicians.map(x => [x.id, x]));
+    const newTech = new Map(next.technicians.map(x => [x.id, x]));
+    for (const item of next.technicians) {
+        if (same(oldTech.get(item.id), item)) continue;
+        const { error } = await supabaseClient.from('tecnicos').upsert({
+            id: item.id, nome: item.name, telefone: item.phone || null, email: item.email || null,
+            equipe: item.team || 'internal', ativo: true
+        }, { onConflict: 'id' });
+        if (error) throw error;
+    }
+    for (const item of previous.technicians) {
+        if (!newTech.has(item.id)) {
+            const { error } = await supabaseClient.from('tecnicos').delete().eq('id', item.id);
+            if (error) throw error;
+        }
+    }
+    const oldServices = new Map(previous.services.map(x => [x.id, x]));
+    const newServices = new Map(next.services.map(x => [x.id, x]));
+    for (const item of next.services) {
+        const old = oldServices.get(item.id);
+        const serviceChanged = !old || !same({ ...old, materials: [] }, { ...item, materials: [] });
+        if (serviceChanged) {
+            const { error } = await supabaseClient.from('ordens_servico').upsert({
+                id: item.id, numero: item.code, cliente_nome: item.client, descricao: item.type || '',
+                tecnico_id: item.technicianId || null, data_abertura: item.date || null,
+                status: item.status || 'Pendente', endereco: item.address || '',
+                created_by: activeUser.id, created_at: item.createdAt || new Date().toISOString()
+            }, { onConflict: 'id' });
+            if (error) throw error;
+        }
+        if (!old || !same(old.materials || [], item.materials || [])) {
+            const { error: deleteError } = await supabaseClient.from('materiais_os').delete().eq('ordem_servico_id', item.id);
+            if (deleteError) throw deleteError;
+            if ((item.materials || []).length) {
+                const rows = item.materials.map(material => ({
+                    ordem_servico_id: item.id, descricao: material.name,
+                    quantidade: Number(material.quantity || 0), unidade: material.unit || ''
+                }));
+                const { error: insertError } = await supabaseClient.from('materiais_os').insert(rows);
+                if (insertError) throw insertError;
             }
         }
-        sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ userId: user.id }));
-        activeUser = user;
-        updateUserDisplay(user);
+    }
+    for (const item of previous.services) {
+        if (!newServices.has(item.id)) {
+            const { error: materialDeleteError } = await supabaseClient.from('materiais_os').delete().eq('ordem_servico_id', item.id);
+            if (materialDeleteError) throw materialDeleteError;
+            const { error } = await supabaseClient.from('ordens_servico').delete().eq('id', item.id);
+            if (error) throw error;
+        }
+    }
+}
+function persist(nextState) {
+    const previous = state;
+    state = nextState;
+    syncQueue = syncQueue.then(() => syncState(previous, nextState)).catch(error => {
+        console.error('Falha ao sincronizar com o Supabase:', error);
+        showToast(`Não foi possível sincronizar com o banco: ${error.message || 'verifique sua conexão e as permissões.'}`);
+    });
+    return true;
+}
+async function startSession(user) {
+    try {
+        const { data: profile, error: profileError } = await supabaseClient.from('perfis')
+            .upsert({ id: user.id, nome: user.user_metadata?.name || user.email }, { onConflict: 'id' })
+            .select('nome').single();
+        if (profileError) throw profileError;
+        activeUser = { id: user.id, email: user.email, name: profile.nome || user.email };
+        updateUserDisplay(activeUser);
+        await loadState();
         authScreen.hidden = true;
         appShell.hidden = false;
-        loadState();
         render();
+        const initialView = window.location.hash.slice(1);
+        if (VIEW_INFO[initialView]) setView(initialView);
         return true;
     } catch (error) {
         activeUser = null;
         appShell.hidden = true;
         authScreen.hidden = false;
-        showAuthMessage('Não foi possível iniciar a sessão neste navegador.');
-        console.error('Falha ao iniciar a sessão local:', error);
+        showAuthMessage(`Não foi possível carregar o painel: ${error.message || 'verifique a configuração do Supabase.'}`);
+        console.error('Falha ao iniciar sessão:', error);
         return false;
     }
 }
-
-function setAuthMode(mode) {
-    const showRegister = mode === 'register';
-    document.querySelector('#login-panel').hidden = showRegister;
-    document.querySelector('#register-panel').hidden = !showRegister;
-    authMessage.hidden = true;
-}
-
 async function handleRegistration(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
-
+    const submitButton = form.querySelector('[type="submit"]');
     const data = new FormData(form);
     const password = String(data.get('password'));
-    if (password !== String(data.get('confirmPassword'))) {
-        showAuthMessage('As senhas não coincidem.');
-        return;
-    }
-
-    const users = readUsers();
-    if (!users) return;
-    const email = String(data.get('email')).trim().toLocaleLowerCase('pt-BR');
-    if (users.some(user => user.email === email)) {
-        showAuthMessage('Já existe uma conta cadastrada com este e-mail neste navegador.');
-        return;
-    }
-
+    if (password !== String(data.get('confirmPassword'))) return showAuthMessage('As senhas não coincidem.');
+    const name = String(data.get('name')).trim();
+    const email = String(data.get('email')).trim().toLowerCase();
+    if (!name) return showAuthMessage('Informe seu nome completo.');
+    setButtonBusy(submitButton, true, 'Criando conta...');
     try {
-        const salt = window.crypto.getRandomValues(new Uint8Array(16));
-        const user = {
-            id: newId(),
-            name: String(data.get('name')).trim(),
-            email,
-            salt: bytesToBase64(salt),
-            passwordHash: await hashPassword(password, salt)
-        };
-        const updatedUsers = [...users, user];
-        if (saveUsers(updatedUsers) && startSession(user, updatedUsers)) {
-            form.reset();
+        const { data: result, error } = await supabaseClient.auth.signUp({ email, password, options: { data: { name } } });
+        if (error) return showAuthMessage(error.message);
+        form.reset();
+        if (result.session) {
+            await startSession(result.user);
+        } else {
+            showAuthMessage('Cadastro recebido! Confira o e-mail para confirmar a conta e depois faça login.', true);
+            setAuthMode('login');
         }
-    } catch (error) {
-        showAuthMessage('Não foi possível proteger a senha neste navegador. Verifique se o navegador oferece suporte a Web Crypto.');
-        console.error('Falha ao derivar o hash da senha:', error);
+    } finally {
+        setButtonBusy(submitButton, false);
     }
 }
-
 async function handleLogin(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
-
-    const users = readUsers();
-    if (!users) return;
+    const submitButton = form.querySelector('[type="submit"]');
     const data = new FormData(form);
-    const email = String(data.get('email')).trim().toLocaleLowerCase('pt-BR');
-    const user = users.find(account => account.email === email);
-    if (!user) {
-        showAuthMessage('E-mail ou senha inválidos.');
-        return;
-    }
-
+    setButtonBusy(submitButton, true, 'Entrando...');
     try {
-        const salt = base64ToBytes(user.salt);
-        const passwordHash = await hashPassword(String(data.get('password')), salt);
-        if (passwordHash !== user.passwordHash) {
-            showAuthMessage('E-mail ou senha inválidos.');
-            return;
-        }
-        startSession(user, users);
-    } catch (error) {
-        showAuthMessage('Não foi possível verificar a senha neste navegador.');
-        console.error('Falha ao validar a senha local:', error);
+        const { data: result, error } = await supabaseClient.auth.signInWithPassword({
+            email: String(data.get('email')).trim().toLowerCase(), password: String(data.get('password'))
+        });
+        if (error) return showAuthMessage(error.message);
+        await startSession(result.user);
+    } finally {
+        setButtonBusy(submitButton, false);
     }
 }
-
-// Restaura a sessão da aba atual; sem sessão válida, mantém a tela de login aberta.
-function initializeAuthentication() {
-    const users = readUsers();
-    if (!users) return;
-
+async function initializeAuthentication() {
     try {
-        const savedSession = sessionStorage.getItem(SESSION_STORAGE_KEY);
-        if (savedSession) {
-            const session = JSON.parse(savedSession);
-            const user = users.find(account => account.id === session.userId);
-            if (user && startSession(user, users)) return;
-            sessionStorage.removeItem(SESSION_STORAGE_KEY);
-        }
+        initializeLoginWelcome();
+        if (!supabaseClient) throw new Error('O serviço de autenticação não foi carregado. Verifique sua conexão.');
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) throw error;
+        if (data.session) await startSession(data.session.user);
+        else { authScreen.hidden = false; appShell.hidden = true; }
+        supabaseClient.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT') {
+                activeUser = null; state = { technicians: [], services: [] };
+                appShell.hidden = true; authScreen.hidden = false;
+                if (serviceDialog.open) serviceDialog.close();
+                editingServiceId = null;
+                editingTechnicianId = null;
+                setAuthMode('login');
+            }
+        });
     } catch (error) {
-        showAuthMessage('A sessão salva não pôde ser restaurada. Entre novamente.');
-        console.error('Falha ao restaurar a sessão local:', error);
+        showAuthMessage(`Não foi possível conectar ao Supabase: ${error.message || 'verifique a URL e a chave pública.'}`);
+        authScreen.hidden = false; appShell.hidden = true;
+        console.error('Falha na autenticação:', error);
     }
-    authScreen.hidden = false;
-    appShell.hidden = true;
 }
-
-function endSession() {
+async function endSession() {
+    const button = document.querySelector('#logout-button');
+    setButtonBusy(button, true, 'Saindo...');
     try {
-        sessionStorage.removeItem(SESSION_STORAGE_KEY);
-        activeUser = null;
-        state = { technicians: [], services: [] };
-        appShell.hidden = true;
-        authScreen.hidden = false;
+        const { error } = await supabaseClient.auth.signOut();
+        if (error) return showToast(`Não foi possível encerrar a sessão: ${error.message}`);
+        activeUser = null; state = { technicians: [], services: [] };
+        editingTechnicianId = null;
+        editingServiceId = null;
+        if (serviceDialog.open) serviceDialog.close();
+        appShell.hidden = true; authScreen.hidden = false;
         document.querySelector('#login-form').reset();
         setAuthMode('login');
         showAuthMessage('Sessão encerrada.', true);
-    } catch (error) {
-        showToast('Não foi possível encerrar a sessão neste navegador.');
-        console.error('Falha ao encerrar a sessão local:', error);
+    } finally {
+        setButtonBusy(button, false);
     }
 }
 
@@ -349,6 +342,42 @@ function getTechnicianName(id) {
     return technician ? technician.name : 'Técnico não encontrado';
 }
 
+function getTechnicianTeam(id) {
+    const technician = state.technicians.find(item => item.id === id);
+    return technician?.team === 'outsourced' ? 'outsourced' : 'internal';
+}
+
+function getTechnicianTeamLabel(id) {
+    return TEAM_LABELS[getTechnicianTeam(id)];
+}
+
+function matchesTechnicianFilter(technicianId, filter) {
+    if (!filter) return true;
+    if (filter === 'team:internal') return getTechnicianTeam(technicianId) === 'internal';
+    if (filter === 'team:outsourced') return getTechnicianTeam(technicianId) === 'outsourced';
+    return technicianId === filter;
+}
+
+function getTechnicianFilterLabel(filter) {
+    if (filter === 'team:internal') return TEAM_LABELS.internal;
+    if (filter === 'team:outsourced') return TEAM_LABELS.outsourced;
+    return state.technicians.find(technician => technician.id === filter)?.name || 'Todos os técnicos';
+}
+
+function buildTechnicianFilterOptions() {
+    const internal = state.technicians.filter(technician => technician.team !== 'outsourced');
+    const outsourced = state.technicians.filter(technician => technician.team === 'outsourced');
+    const buildOptions = technicians => technicians
+        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
+        .join('');
+    let html = '<option value="">Todos os técnicos</option>';
+    html += `<option value="team:internal">${TEAM_LABELS.internal}</option>`;
+    html += `<option value="team:outsourced">${TEAM_LABELS.outsourced}</option>`;
+    if (internal.length) html += `<optgroup label="${TEAM_LABELS.internal}">${buildOptions(internal)}</optgroup>`;
+    if (outsourced.length) html += `<optgroup label="${TEAM_LABELS.outsourced}">${buildOptions(outsourced)}</optgroup>`;
+    return html;
+}
+
 // Soma as quantidades de materiais de um serviço.
 function getMaterialCount(service) {
     return (Array.isArray(service.materials) ? service.materials : [])
@@ -367,7 +396,7 @@ function serviceRow(service, includeActions) {
         : '';
     return `<tr>
         <td><span class="cell-primary">${escapeHtml(service.client)}</span><span class="cell-secondary">${escapeHtml(getServiceCode(service))} · ${escapeHtml(service.type)}</span></td>
-        <td>${escapeHtml(getTechnicianName(service.technicianId))}</td>
+        <td><span class="cell-primary">${escapeHtml(getTechnicianName(service.technicianId))}</span><span class="cell-secondary">${escapeHtml(getTechnicianTeamLabel(service.technicianId))}</span></td>
         <td>${formatDate(service.date)}</td>
         ${includeActions ? `<td>${materials.length ? `${materials.length} ${materials.length === 1 ? 'item' : 'itens'}` : '—'}</td>` : ''}
         <td><span class="status-badge ${statusClass}">${escapeHtml(service.status || 'Pendente')}</span></td>
@@ -396,10 +425,17 @@ function updateRecentServices() {
 function updateServicesTable() {
     const query = document.querySelector('#service-search').value.trim().toLocaleLowerCase('pt-BR');
     const status = document.querySelector('#service-status-filter').value;
+    const technicianFilter = document.querySelector('#service-technician-filter')?.value || '';
     const filtered = [...state.services]
         .filter(service => !status || service.status === status)
+        .filter(service => matchesTechnicianFilter(service.technicianId, technicianFilter))
         .filter(service => {
-            const values = [service.client, service.type, getTechnicianName(service.technicianId)];
+            const values = [
+                service.client,
+                service.type,
+                getTechnicianName(service.technicianId),
+                getTechnicianTeamLabel(service.technicianId)
+            ];
             return values.some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
         })
         .sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -410,42 +446,58 @@ function updateServicesTable() {
 // Desenha a equipe e sincroniza o seletor de técnicos do formulário de serviço.
 function updateTechnicians() {
     const list = document.querySelector('#technician-list');
-    list.innerHTML = [...state.technicians].map(technician => {
+    const renderTechnicianItem = technician => {
         const initials = String(technician.name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase('pt-BR');
-        const contact = technician.phone || technician.email || 'Sem contato informado';
+        const contact = `${technician.phone || technician.email || 'Sem contato informado'} · ${TEAM_LABELS[technician.team] || TEAM_LABELS.internal}`;
         const hasServices = state.services.some(service => service.technicianId === technician.id);
-        const deleteButton = hasServices
-            ? ''
-            : `<button class="delete-button" type="button" data-delete-technician="${escapeHtml(technician.id)}" aria-label="Excluir técnico" title="Excluir técnico">×</button>`;
+        const deleteButton = hasServices ? '' : `<button class="delete-button" type="button" data-delete-technician="${escapeHtml(technician.id)}" aria-label="Excluir técnico" title="Excluir técnico">×</button>`;
         return `<div class="technician-item">
             <span class="technician-avatar">${escapeHtml(initials)}</span>
             <span class="technician-info"><strong>${escapeHtml(technician.name)}</strong><small>${escapeHtml(contact)}</small></span>
+            <button class="edit-button" type="button" data-edit-technician="${escapeHtml(technician.id)}" aria-label="Editar técnico" title="Editar técnico">✎</button>
             ${deleteButton}
         </div>`;
-    }).join('');
+    };
+    const renderTeam = (team, label) => {
+        const technicians = state.technicians.filter(technician => (technician.team || 'internal') === team);
+        if (technicians.length === 0) return '';
+        return `<div class="report-section-heading"><h3>${label}</h3><p>${technicians.length} ${technicians.length === 1 ? 'profissional' : 'profissionais'}</p></div>
+            ${technicians.map(renderTechnicianItem).join('')}`;
+    };
+    list.innerHTML = renderTeam('internal', TEAM_LABELS.internal)
+        + renderTeam('outsourced', TEAM_LABELS.outsourced);
     document.querySelector('#technicians-empty').classList.toggle('visible', state.technicians.length === 0);
     document.querySelector('#technician-count').textContent = `${state.technicians.length} ${state.technicians.length === 1 ? 'profissional' : 'profissionais'}`;
 
     const select = document.querySelector('#service-technician');
     const currentValue = select.value;
-    select.innerHTML = '<option value="">Selecione o técnico</option>' + state.technicians
+    const internal = state.technicians.filter(technician => technician.team !== 'outsourced');
+    const outsourced = state.technicians.filter(technician => technician.team === 'outsourced');
+    const buildOptions = technicians => technicians
         .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
         .join('');
+    select.innerHTML = '<option value="">Selecione o técnico</option>'
+        + (internal.length ? `<optgroup label="${TEAM_LABELS.internal}">${buildOptions(internal)}</optgroup>` : '')
+        + (outsourced.length ? `<optgroup label="${TEAM_LABELS.outsourced}">${buildOptions(outsourced)}</optgroup>` : '');
     if (state.technicians.some(item => item.id === currentValue)) select.value = currentValue;
 
     const reportFilter = document.querySelector('#report-technician-filter');
     const selectedTechnician = reportFilter.value;
-    reportFilter.innerHTML = '<option value="">Todos os técnicos</option>' + state.technicians
-        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
-        .join('');
-    if (state.technicians.some(item => item.id === selectedTechnician)) reportFilter.value = selectedTechnician;
+    reportFilter.innerHTML = buildTechnicianFilterOptions();
+    if (selectedTechnician === 'team:internal' || selectedTechnician === 'team:outsourced'
+        || state.technicians.some(item => item.id === selectedTechnician)) reportFilter.value = selectedTechnician;
 
     const materialsFilter = document.querySelector('#materials-technician-filter');
     const materialsTechnician = materialsFilter.value;
-    materialsFilter.innerHTML = '<option value="">Todos os técnicos</option>' + state.technicians
-        .map(technician => `<option value="${escapeHtml(technician.id)}">${escapeHtml(technician.name)}</option>`)
-        .join('');
-    if (state.technicians.some(item => item.id === materialsTechnician)) materialsFilter.value = materialsTechnician;
+    materialsFilter.innerHTML = buildTechnicianFilterOptions();
+    if (materialsTechnician === 'team:internal' || materialsTechnician === 'team:outsourced'
+        || state.technicians.some(item => item.id === materialsTechnician)) materialsFilter.value = materialsTechnician;
+
+    const servicesFilter = document.querySelector('#service-technician-filter');
+    const servicesTechnician = servicesFilter.value;
+    servicesFilter.innerHTML = buildTechnicianFilterOptions();
+    if (servicesTechnician === 'team:internal' || servicesTechnician === 'team:outsourced'
+        || state.technicians.some(item => item.id === servicesTechnician)) servicesFilter.value = servicesTechnician;
 }
 
 // Agrupa as quantidades por nome e unidade para reaproveitar nos relatórios.
@@ -472,11 +524,11 @@ function aggregateMaterials(services) {
 // Aplica os filtros do mini menu e atualiza os totais gerais e por técnico.
 function updateMaterials() {
     const month = document.querySelector('#materials-month-filter').value;
-    const technicianId = document.querySelector('#materials-technician-filter').value;
+    const technicianFilter = document.querySelector('#materials-technician-filter').value;
     const monthServices = state.services.filter(service => (
         service.date
         && service.date.slice(0, 7) === month
-        && (!technicianId || service.technicianId === technicianId)
+        && matchesTechnicianFilter(service.technicianId, technicianFilter)
     ));
     const items = aggregateMaterials(monthServices);
     document.querySelector('#materials-table').innerHTML = items.map(item => `<tr>
@@ -488,11 +540,11 @@ function updateMaterials() {
     document.querySelector('#materials-summary').textContent = `${items.length} ${items.length === 1 ? 'tipo de material' : 'tipos de material'}`;
     document.querySelector('#materials-empty').classList.toggle('visible', items.length === 0);
 
-    const selectedTechnician = state.technicians.find(technician => technician.id === technicianId);
+    const selectedLabel = getTechnicianFilterLabel(technicianFilter);
     const monthLabel = month
         ? new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(`${month}-02T12:00:00`))
         : 'mês não selecionado';
-    document.querySelector('#materials-filter-summary').textContent = `${selectedTechnician ? selectedTechnician.name : 'Todos os técnicos'} · ${monthLabel}`;
+    document.querySelector('#materials-filter-summary').textContent = `${selectedLabel} · ${monthLabel}`;
 
     const technicianGroups = new Map();
     monthServices.forEach(service => {
@@ -584,18 +636,18 @@ function updateReportPeriodControls() {
 
 // Filtra serviços concluídos por técnico e período e atualiza o relatório detalhado.
 function updateTechnicianReport() {
-    const technicianId = document.querySelector('#report-technician-filter').value;
+    const technicianFilter = document.querySelector('#report-technician-filter').value;
     const period = getReportPeriod();
     const services = state.services
         .map((service, index) => ({ service, index }))
         .filter(({ service }) => service.status === 'Concluído')
         .filter(({ service }) => period.start && service.date >= period.start && service.date <= period.end)
-        .filter(({ service }) => !technicianId || service.technicianId === technicianId)
+        .filter(({ service }) => matchesTechnicianFilter(service.technicianId, technicianFilter))
         .sort(compareQueueOrder);
 
     document.querySelector('#report-service-count').textContent = services.length;
-    const selectedTechnician = state.technicians.find(technician => technician.id === technicianId);
-    const reportSummary = `Técnico: ${selectedTechnician ? selectedTechnician.name : 'Todos os técnicos'} · Período: ${period.label}`;
+    const selectedLabel = getTechnicianFilterLabel(technicianFilter);
+    const reportSummary = `Técnico: ${selectedLabel} · Período: ${period.label}`;
     document.querySelector('#report-filter-summary').textContent = reportSummary;
     document.querySelector('#report-print-summary').textContent = reportSummary;
 
@@ -656,10 +708,9 @@ function updateTechnicianReport() {
 // Abre a impressão apenas do relatório; o navegador permite salvá-la como PDF.
 function exportReportPDF() {
     const period = getReportPeriod();
-    const selectedTechnician = state.technicians.find(
-        technician => technician.id === document.querySelector('#report-technician-filter').value
-    );
-    const filename = `${selectedTechnician ? selectedTechnician.name : 'Todos-os-tecnicos'}-${period.start}-${period.end}`
+    const technicianFilter = document.querySelector('#report-technician-filter').value;
+    const selectedLabel = getTechnicianFilterLabel(technicianFilter);
+    const filename = `${selectedLabel}-${period.start}-${period.end}`
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-zA-Z0-9-]+/g, '-')
@@ -754,10 +805,20 @@ function setView(view) {
         panel.classList.toggle('active', active);
         panel.hidden = !active;
     });
-    document.querySelectorAll('.nav-link').forEach(button => button.classList.toggle('active', button.dataset.view === safeView));
+    document.querySelectorAll('.nav-link').forEach(button => {
+        const active = button.dataset.view === safeView;
+        button.classList.toggle('active', active);
+        if (active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+    });
     document.querySelector('#page-title').textContent = VIEW_INFO[safeView][0];
     document.querySelector('#breadcrumb-current').textContent = VIEW_INFO[safeView][0];
     document.querySelector('#page-subtitle').textContent = VIEW_INFO[safeView][1];
+    document.title = `IlhasNet | ${VIEW_INFO[safeView][0]}`;
+    if (history.replaceState) history.replaceState(null, '', `#${safeView}`);
+    if (window.matchMedia('(max-width: 760px)').matches) {
+        document.querySelector('.main-content').scrollIntoView({ block: 'start' });
+    }
 }
 
 // Valida o formulário e cria um novo serviço ou atualiza o que está em edição.
@@ -765,6 +826,18 @@ function handleServiceSubmit(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
+
+    const data = new FormData(form);
+    const technicianId = String(data.get('technicianId'));
+    if (!state.technicians.some(technician => technician.id === technicianId)) {
+        showToast('Selecione um técnico cadastrado.');
+        return;
+    }
+    const status = String(data.get('status'));
+    if (!STATUS_CLASS[status]) {
+        showToast('Selecione um status válido.');
+        return;
+    }
 
     const materialRows = [...document.querySelectorAll('.material-row')];
     const materials = [];
@@ -784,7 +857,6 @@ function handleServiceSubmit(event) {
         });
     }
 
-    const data = new FormData(form);
     const existingService = editingServiceId
         ? state.services.find(item => item.id === editingServiceId)
         : null;
@@ -842,6 +914,11 @@ document.querySelectorAll('.nav-link').forEach(button => {
     button.addEventListener('click', () => setView(button.dataset.view));
 });
 
+document.querySelector('#brand-link').addEventListener('click', event => {
+    event.preventDefault();
+    setView('dashboard');
+});
+
 // Atalhos que apontam para telas usam data-go para selecionar a seção de destino.
 document.querySelectorAll('[data-go]').forEach(button => {
     button.addEventListener('click', () => setView(button.dataset.go));
@@ -867,27 +944,74 @@ document.querySelector('#material-rows').addEventListener('click', event => {
 });
 
 // Ao enviar, valida e registra um técnico; FormData reúne os campos do formulário.
+function resetTechnicianForm() {
+    editingTechnicianId = null;
+    const form = document.querySelector('#technician-form');
+    form.reset();
+    document.querySelector('#technician-submit-button').textContent = 'Cadastrar técnico';
+    document.querySelector('#technician-cancel-edit').hidden = true;
+    document.querySelector('#technician-form').closest('.form-panel').querySelector('h2').textContent = 'Novo técnico';
+}
+
+function editTechnician(technicianId) {
+    const technician = state.technicians.find(item => item.id === technicianId);
+    if (!technician) {
+        showToast('Não foi possível encontrar o técnico para edição.');
+        return;
+    }
+    editingTechnicianId = technicianId;
+    const form = document.querySelector('#technician-form');
+    form.elements.name.value = technician.name || '';
+    form.elements.phone.value = technician.phone || '';
+    form.elements.email.value = technician.email || '';
+    form.elements.team.value = technician.team === 'outsourced' ? 'outsourced' : 'internal';
+    document.querySelector('#technician-submit-button').textContent = 'Salvar alterações';
+    document.querySelector('#technician-cancel-edit').hidden = false;
+    document.querySelector('#technician-form').closest('.form-panel').querySelector('h2').textContent = 'Editar técnico';
+    form.elements.name.focus();
+}
+
 document.querySelector('#technician-form').addEventListener('submit', event => {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
     const data = new FormData(form);
+    const existingTechnician = editingTechnicianId
+        ? state.technicians.find(technician => technician.id === editingTechnicianId)
+        : null;
+    if (editingTechnicianId && !existingTechnician) {
+        showToast('O técnico não está mais disponível para atualização.');
+        resetTechnicianForm();
+        return;
+    }
     const technician = {
-        id: newId(),
+        id: existingTechnician ? existingTechnician.id : newId(),
         name: String(data.get('name')).trim(),
         phone: String(data.get('phone')).trim(),
-        email: String(data.get('email')).trim()
+        email: String(data.get('email')).trim(),
+        team: data.get('team') === 'outsourced' ? 'outsourced' : 'internal'
     };
-    if (persist({ ...state, technicians: [...state.technicians, technician] })) {
-        form.reset();
+    if (!technician.name) {
+        showToast('Informe o nome do técnico.');
+        form.elements.name.focus();
+        return;
+    }
+    const technicians = existingTechnician
+        ? state.technicians.map(item => item.id === existingTechnician.id ? technician : item)
+        : [...state.technicians, technician];
+    if (persist({ ...state, technicians })) {
+        resetTechnicianForm();
         render();
-        showToast('Técnico cadastrado com sucesso.', true);
+        showToast(existingTechnician ? 'Técnico atualizado com sucesso.' : 'Técnico cadastrado com sucesso.', true);
     }
 });
+
+document.querySelector('#technician-cancel-edit').addEventListener('click', resetTechnicianForm);
 
 // Atualiza os resultados quando o texto de busca ou o filtro de status muda.
 document.querySelector('#service-search').addEventListener('input', updateServicesTable);
 document.querySelector('#service-status-filter').addEventListener('change', updateServicesTable);
+document.querySelector('#service-technician-filter').addEventListener('change', updateServicesTable);
 document.querySelector('#report-technician-filter').addEventListener('change', updateTechnicianReport);
 document.querySelector('#report-period-type').addEventListener('change', updateReportPeriodControls);
 document.querySelector('#report-month-filter').addEventListener('input', updateTechnicianReport);
@@ -942,6 +1066,13 @@ document.querySelector('#services-table').addEventListener('click', event => {
 
 // Permite excluir técnicos sem serviços associados, também após confirmação.
 document.querySelector('#technician-list').addEventListener('click', event => {
+    const editButton = event.target.closest('[data-edit-technician]');
+    if (editButton) {
+        setView('technicians');
+        editTechnician(editButton.dataset.editTechnician);
+        return;
+    }
+
     const button = event.target.closest('[data-delete-technician]');
     if (!button) return;
     const id = button.dataset.deleteTechnician;
