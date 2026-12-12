@@ -26,3 +26,26 @@ CREATE POLICY "Acesso autenticado as ordens" ON public.ordens_servico
 DROP POLICY IF EXISTS "Acesso autenticado aos materiais" ON public.materiais_os;
 CREATE POLICY "Acesso autenticado aos materiais" ON public.materiais_os
     FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- Publica alterações das tabelas no Realtime para todos os usuários autenticados.
+DO $$
+DECLARE
+    tabela TEXT;
+BEGIN
+    FOREACH tabela IN ARRAY ARRAY['tecnicos', 'ordens_servico', 'materiais_os']
+    LOOP
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_publication_tables
+            WHERE pubname = 'supabase_realtime'
+              AND schemaname = 'public'
+              AND tablename = tabela
+        ) THEN
+            EXECUTE format(
+                'ALTER PUBLICATION supabase_realtime ADD TABLE public.%I',
+                tabela
+            );
+        END IF;
+    END LOOP;
+END;
+$$;

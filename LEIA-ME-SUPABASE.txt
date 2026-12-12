@@ -2,6 +2,7 @@ ILHASNET — VERSÃO CONECTADA AO SUPABASE
 
 1. No Supabase, abra SQL Editor > New query.
 2. Abra o arquivo SUPABASE_COMPLEMENTO.sql, copie todo o conteúdo, cole no editor e clique em Run.
+   O complemento ativa o Realtime das tabelas tecnicos, ordens_servico e materiais_os.
 3. Confirme em Table Editor que tecnicos tem as colunas email e equipe e materiais_os tem unidade.
 4. No Supabase, abra Authentication > Sign In / Providers > Email e confirme que o provedor Email está habilitado.
 5. Em Authentication > URL Configuration, configure a URL do site publicado como Site URL. Durante testes, também pode adicionar a URL local/de prévia em Redirect URLs, se necessário.

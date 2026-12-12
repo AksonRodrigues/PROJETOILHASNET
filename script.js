@@ -39,6 +39,7 @@ let toastTimer;
 let syncQueue = Promise.resolve();
 let loginWelcomeText = 'SEJA BEM-VINDO';
 let realtimeChannel = null;
+let realtimePollTimer = null;
 const AUTH_VISIT_KEY = 'ilhasnet_auth_visit';
 
 function showAuthMessage(message, success) {
@@ -156,7 +157,18 @@ function subscribeToRealtime() {
             },
             handleRealtimeChange
         )
-        .subscribe();
+        .subscribe((status, error) => {
+            if (status === 'SUBSCRIBED') {
+                console.info('Atualização em tempo real conectada.');
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                console.warn('Atualização em tempo real indisponível; usando atualização periódica.', error);
+                refreshSharedData();
+            }
+        });
+
+    if (!realtimePollTimer) {
+        realtimePollTimer = window.setInterval(refreshSharedData, 5000);
+    }
 }
 
 
@@ -168,20 +180,31 @@ function handleRealtimeChange() {
     clearTimeout(realtimeRefreshTimer);
 
     realtimeRefreshTimer = setTimeout(async () => {
-        try {
-            await syncQueue;
-            await loadState();
-            render();
-        } catch (error) {
-            console.error('Erro ao atualizar dados em tempo real:', error);
-        }
+        await refreshSharedData();
     }, 300);
+}
+
+async function refreshSharedData() {
+    if (!activeUser) return;
+
+    try {
+        await syncQueue;
+        await loadState();
+        render();
+    } catch (error) {
+        console.error('Erro ao atualizar dados compartilhados:', error);
+    }
 }
 
 function stopRealtimeSubscription() {
     if (realtimeRefreshTimer) {
         clearTimeout(realtimeRefreshTimer);
         realtimeRefreshTimer = null;
+    }
+
+    if (realtimePollTimer) {
+        window.clearInterval(realtimePollTimer);
+        realtimePollTimer = null;
     }
 
     if (realtimeChannel) {
@@ -1154,6 +1177,11 @@ document.addEventListener('keydown', event => {
         document.querySelector('#materials-filter-menu').open = false;
         document.querySelector('#report-filter-menu').open = false;
     }
+});
+
+window.addEventListener('focus', refreshSharedData);
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshSharedData();
 });
 
 // Delegação de eventos para editar ou excluir serviços da tabela.
