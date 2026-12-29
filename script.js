@@ -663,6 +663,47 @@ function matchesTechnicianFilter(technicianId, filter) {
     return technicianId === filter;
 }
 
+function getRepeatedServiceIds() {
+    const servicesByClient = new Map();
+    state.services.forEach(service => {
+        if (service.status !== 'Concluído' || !service.client) return;
+        const date = Date.parse(`${service.date}T00:00:00Z`);
+        if (!Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== service.date) return;
+
+        const client = service.client
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .replace(/\s+/g, ' ')
+            .toLocaleLowerCase('pt-BR');
+        if (!client) return;
+
+        if (!servicesByClient.has(client)) {
+            servicesByClient.set(client, []);
+        }
+        servicesByClient.get(client).push({ id: service.id, date });
+    });
+
+    const repeatedIds = new Set();
+    servicesByClient.forEach(services => {
+        services.sort((first, second) => first.date - second.date);
+        for (let index = 1; index < services.length; index += 1) {
+            if (services[index].date - services[index - 1].date <= 30 * 24 * 60 * 60 * 1000) {
+                repeatedIds.add(services[index - 1].id);
+                repeatedIds.add(services[index].id);
+            }
+        }
+    });
+    return repeatedIds;
+}
+
+function renderClientName(service, repeatedServiceIds) {
+    const name = escapeHtml(service.client);
+    return repeatedServiceIds.has(service.id)
+        ? `<mark class="repeat-client-highlight" title="Este cliente teve mais de um serviço realizado em até 30 dias.">${name}</mark>`
+        : name;
+}
+
 function getTechnicianFilterLabel(filter) {
     if (filter === 'team:internal') return TEAM_LABELS.internal;
     if (filter === 'team:outsourced') return TEAM_LABELS.outsourced;
@@ -690,9 +731,10 @@ function getMaterialCount(service) {
 }
 
 // Cria as células de uma linha de serviço; o conteúdo dinâmico é escapado por segurança.
-function serviceRow(service, includeActions) {
+function serviceRow(service, includeActions, repeatedServiceIds) {
     const statusClass = STATUS_CLASS[service.status] || 'status-pendente';
     const materials = Array.isArray(service.materials) ? service.materials : [];
+    const clientName = renderClientName(service, repeatedServiceIds);
     const actionCell = includeActions
         ? `<td><div class="row-actions">
             <button class="edit-button" type="button" data-edit-service="${escapeHtml(service.id)}" aria-label="Editar serviço" title="Editar serviço">✎</button>
@@ -700,7 +742,7 @@ function serviceRow(service, includeActions) {
         </div></td>`
         : '';
     return `<tr>
-        <td><span class="cell-primary">${escapeHtml(service.client)}</span><span class="cell-secondary">${escapeHtml(getServiceCode(service))} · ${escapeHtml(service.type)}</span></td>
+        <td><span class="cell-primary">${clientName}</span><span class="cell-secondary">${escapeHtml(getServiceCode(service))} · ${escapeHtml(service.type)}</span></td>
         <td><span class="cell-primary">${escapeHtml(getTechnicianName(service.technicianId))}</span><span class="cell-secondary">${escapeHtml(getTechnicianTeamLabel(service.technicianId))}</span></td>
         <td>${formatDate(service.date)}</td>
         ${includeActions ? `<td>${materials.length ? `${materials.length} ${materials.length === 1 ? 'item' : 'itens'}` : '—'}</td>` : ''}
@@ -722,7 +764,8 @@ function updateRecentServices() {
     const recent = [...state.services]
         .sort((a, b) => String(b.date).localeCompare(String(a.date)))
         .slice(0, 5);
-    document.querySelector('#recent-services').innerHTML = recent.map(item => serviceRow(item, false)).join('');
+    const repeatedServiceIds = getRepeatedServiceIds();
+    document.querySelector('#recent-services').innerHTML = recent.map(item => serviceRow(item, false, repeatedServiceIds)).join('');
     document.querySelector('#recent-empty').classList.toggle('visible', recent.length === 0);
 }
 
@@ -744,7 +787,8 @@ function updateServicesTable() {
             return values.some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
         })
         .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    document.querySelector('#services-table').innerHTML = filtered.map(item => serviceRow(item, true)).join('');
+    const repeatedServiceIds = getRepeatedServiceIds();
+    document.querySelector('#services-table').innerHTML = filtered.map(item => serviceRow(item, true, repeatedServiceIds)).join('');
     document.querySelector('#services-empty').classList.toggle('visible', filtered.length === 0);
 }
 
@@ -943,6 +987,7 @@ function updateReportPeriodControls() {
 function updateTechnicianReport() {
     const technicianFilter = document.querySelector('#report-technician-filter').value;
     const period = getReportPeriod();
+    const repeatedServiceIds = getRepeatedServiceIds();
     const services = state.services
         .map((service, index) => ({ service, index }))
         .filter(({ service }) => service.status === 'Concluído')
@@ -1001,7 +1046,7 @@ function updateTechnicianReport() {
             .join(' · ');
         return `<tr>
             <td><span class="queue-order">${index + 1}</span></td>
-            <td><span class="cell-primary">${escapeHtml(service.client)}</span></td>
+            <td><span class="cell-primary">${renderClientName(service, repeatedServiceIds)}</span></td>
             <td>${escapeHtml(getTechnicianName(service.technicianId))}</td>
             <td>${formatDate(service.date)}</td>
             <td>${usedMaterials || '—'}</td>

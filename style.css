@@ -490,6 +490,14 @@ td:first-child, th:first-child { padding-left: 19px; }
     font-weight: 800;
     text-overflow: ellipsis;
 }
+mark.repeat-client-highlight {
+    padding: 1px 3px;
+    border-radius: 3px;
+    color: #594500;
+    background: #ffe36a;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
 .cell-secondary {
     display: block;
     max-width: 210px;
