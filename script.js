@@ -221,19 +221,39 @@ function renderCatalogSuggestions() {
     }
 }
 
+async function loadAllMaterials() {
+    const pageSize = 1000;
+    const materials = [];
+    let offset = 0;
+
+    while (true) {
+        const { data, error } = await supabaseClient
+            .from('materiais_os')
+            .select('*')
+            .range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+
+        const page = data || [];
+        materials.push(...page);
+        if (page.length < pageSize) return materials;
+        offset += pageSize;
+    }
+}
+
 async function loadState() {
-    const [techResult, serviceResult, materialResult] = await Promise.all([
+    const [techResult, serviceResult, materials] = await Promise.all([
         supabaseClient.from('tecnicos').select('*').order('created_at', { ascending: true }),
         supabaseClient.from('ordens_servico').select('*').order('created_at', { ascending: false }),
-        supabaseClient.from('materiais_os').select('*')
+        loadAllMaterials()
     ]);
 
-    const error = techResult.error || serviceResult.error || materialResult.error;
+    const error = techResult.error || serviceResult.error;
     if (error) throw error;
 
     state.technicians = (techResult.data || []).map(mapTechnician);
     state.services = (serviceResult.data || []).map(row =>
-        mapService(row, materialResult.data || [])
+        mapService(row, materials)
     );
 
     await loadCatalogs();
