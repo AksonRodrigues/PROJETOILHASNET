@@ -117,22 +117,16 @@ function mapService(row, materials) {
 
 async function loadCatalogs() {
     const [typesResult, materialsResult] = await Promise.all([
-        supabaseClient
-            .from('tipos_servico')
-            .select('*')
-            .order('nome', { ascending: true }),
-
-        supabaseClient
-            .from('catalogo_materiais')
-            .select('*')
-            .order('nome', { ascending: true })
+        loadAllRows('tipos_servico', query =>
+            query.order('nome', { ascending: true }).order('id', { ascending: true })
+        ),
+        loadAllRows('catalogo_materiais', query =>
+            query.order('nome', { ascending: true }).order('id', { ascending: true })
+        )
     ]);
 
-    if (typesResult.error) throw typesResult.error;
-    if (materialsResult.error) throw materialsResult.error;
-
-    state.serviceTypes = typesResult.data || [];
-    state.materialCatalog = materialsResult.data || [];
+    state.serviceTypes = typesResult;
+    state.materialCatalog = materialsResult;
 
     renderCatalogSuggestions();
 }
@@ -221,38 +215,42 @@ function renderCatalogSuggestions() {
     }
 }
 
-async function loadAllMaterials() {
+async function loadAllRows(table, configureQuery) {
     const pageSize = 1000;
-    const materials = [];
+    const rows = [];
     let offset = 0;
 
     while (true) {
-        const { data, error } = await supabaseClient
-            .from('materiais_os')
-            .select('*')
-            .range(offset, offset + pageSize - 1);
+        let query = supabaseClient.from(table).select('*');
+        if (configureQuery) query = configureQuery(query);
+        const { data, error } = await query.range(offset, offset + pageSize - 1);
 
         if (error) throw error;
 
         const page = data || [];
-        materials.push(...page);
-        if (page.length < pageSize) return materials;
+        rows.push(...page);
+        if (page.length < pageSize) return rows;
         offset += pageSize;
     }
 }
 
+async function loadAllMaterials() {
+    return loadAllRows('materiais_os');
+}
+
 async function loadState() {
-    const [techResult, serviceResult, materials] = await Promise.all([
-        supabaseClient.from('tecnicos').select('*').order('created_at', { ascending: true }),
-        supabaseClient.from('ordens_servico').select('*').order('created_at', { ascending: false }),
+    const [technicians, services, materials] = await Promise.all([
+        loadAllRows('tecnicos', query =>
+            query.order('created_at', { ascending: true }).order('id', { ascending: true })
+        ),
+        loadAllRows('ordens_servico', query =>
+            query.order('created_at', { ascending: false }).order('id', { ascending: true })
+        ),
         loadAllMaterials()
     ]);
 
-    const error = techResult.error || serviceResult.error;
-    if (error) throw error;
-
-    state.technicians = (techResult.data || []).map(mapTechnician);
-    state.services = (serviceResult.data || []).map(row =>
+    state.technicians = technicians.map(mapTechnician);
+    state.services = services.map(row =>
         mapService(row, materials)
     );
 
